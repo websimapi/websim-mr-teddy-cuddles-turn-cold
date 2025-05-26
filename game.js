@@ -4,6 +4,13 @@ class MrTeddyGame {
         this.ctx = this.canvas.getContext('2d');
         this.gameState = 'title'; // title, playing, gameOver, victory
         
+        // Camera system
+        this.camera = {
+            x: 0,
+            y: 0,
+            smoothing: 0.1
+        };
+        
         // Game variables
         this.player = {
             x: 400,
@@ -30,17 +37,44 @@ class MrTeddyGame {
         this.gameSpeed = 0.1; // How fast time progresses
         
         this.rooms = [
-            { x: 0, y: 0, width: 300, height: 200, name: 'Living Room' },
-            { x: 300, y: 0, width: 300, height: 200, name: 'Kitchen' },
-            { x: 0, y: 200, width: 200, height: 200, name: 'Bedroom' },
-            { x: 200, y: 200, width: 200, height: 200, name: 'Bathroom' },
-            { x: 400, y: 200, width: 200, height: 200, name: 'Closet' }
+            { x: 0, y: 0, width: 400, height: 300, name: 'Living Room' },
+            { x: 400, y: 0, width: 400, height: 300, name: 'Kitchen' },
+            { x: 800, y: 0, width: 300, height: 300, name: 'Dining Room' },
+            { x: 0, y: 300, width: 300, height: 250, name: 'Bedroom' },
+            { x: 300, y: 300, width: 250, height: 250, name: 'Bathroom' },
+            { x: 550, y: 300, width: 200, height: 250, name: 'Closet' },
+            { x: 750, y: 300, width: 350, height: 250, name: 'Basement' },
+            { x: 0, y: 550, width: 400, height: 200, name: 'Attic' },
+            { x: 400, y: 550, width: 300, height: 200, name: 'Study' }
+        ];
+        
+        this.furniture = [
+            // Living Room
+            { x: 50, y: 50, width: 120, height: 60, type: 'couch', color: '#8B4513' },
+            { x: 200, y: 100, width: 80, height: 80, type: 'table', color: '#654321' },
+            { x: 320, y: 30, width: 60, height: 100, type: 'bookshelf', color: '#8B4513' },
+            
+            // Kitchen
+            { x: 420, y: 20, width: 150, height: 40, type: 'counter', color: '#A0A0A0' },
+            { x: 600, y: 20, width: 80, height: 60, type: 'fridge', color: '#E0E0E0' },
+            { x: 450, y: 100, width: 60, height: 60, type: 'table', color: '#654321' },
+            
+            // Bedroom
+            { x: 20, y: 320, width: 100, height: 80, type: 'bed', color: '#8B0000' },
+            { x: 150, y: 320, width: 60, height: 40, type: 'dresser', color: '#8B4513' },
+            { x: 220, y: 480, width: 60, height: 60, type: 'chair', color: '#654321' },
+            
+            // Study
+            { x: 420, y: 570, width: 120, height: 60, type: 'desk', color: '#654321' },
+            { x: 580, y: 570, width: 80, height: 150, type: 'bookshelf', color: '#8B4513' }
         ];
         
         this.hideSpots = [
-            { x: 50, y: 150, width: 80, height: 40 }, // Under bed
-            { x: 250, y: 50, width: 40, height: 80 }, // Behind couch
-            { x: 450, y: 250, width: 60, height: 60 }  // In closet
+            { x: 20, y: 380, width: 100, height: 20, name: 'Under bed' }, // Under bed
+            { x: 50, y: 50, width: 120, height: 60, name: 'Behind couch' }, // Behind couch
+            { x: 570, y: 320, width: 60, height: 60, name: 'In closet' },  // In closet
+            { x: 420, y: 570, width: 120, height: 60, name: 'Under desk' }, // Under desk
+            { x: 320, y: 30, width: 60, height: 100, name: 'Behind bookshelf' } // Behind bookshelf
         ];
         
         this.init();
@@ -210,6 +244,9 @@ class MrTeddyGame {
         // Update game time
         this.gameTime += this.gameSpeed;
         
+        // Update camera to follow player
+        this.updateCamera();
+        
         // Check win condition (survive until 6 AM)
         if (this.gameTime >= 360) {
             this.gameWin();
@@ -226,6 +263,14 @@ class MrTeddyGame {
         if (this.checkCollision(this.player, this.mrTeddy) && !this.player.hiding) {
             this.gameOver();
         }
+    }
+    
+    updateCamera() {
+        const targetX = this.player.x - this.canvas.width / 2;
+        const targetY = this.player.y - this.canvas.height / 2;
+        
+        this.camera.x += (targetX - this.camera.x) * this.camera.smoothing;
+        this.camera.y += (targetY - this.camera.y) * this.camera.smoothing;
     }
     
     updateMrTeddy() {
@@ -332,11 +377,12 @@ class MrTeddyGame {
         const newX = this.player.x + dx * this.player.speed * 3;
         const newY = this.player.y + dy * this.player.speed * 3;
         
-        // Simple boundary checking
-        if (newX > 0 && newX < this.canvas.width - this.player.size) {
+        // Boundary checking against world bounds
+        const worldBounds = this.getWorldBounds();
+        if (newX > worldBounds.minX && newX < worldBounds.maxX) {
             this.player.x = newX;
         }
-        if (newY > 0 && newY < this.canvas.height - this.player.size) {
+        if (newY > worldBounds.minY && newY < worldBounds.maxY) {
             this.player.y = newY;
         }
         
@@ -345,6 +391,20 @@ class MrTeddyGame {
             this.audio.footsteps.currentTime = 0;
             this.audio.footsteps.play();
         }
+    }
+    
+    getWorldBounds() {
+        let minX = Infinity, minY = Infinity;
+        let maxX = -Infinity, maxY = -Infinity;
+        
+        this.rooms.forEach(room => {
+            minX = Math.min(minX, room.x);
+            minY = Math.min(minY, room.y);
+            maxX = Math.max(maxX, room.x + room.width);
+            maxY = Math.max(maxY, room.y + room.height);
+        });
+        
+        return { minX: minX + 10, minY: minY + 10, maxX: maxX - 10, maxY: maxY - 10 };
     }
     
     toggleFlashlight() {
@@ -369,10 +429,13 @@ class MrTeddyGame {
         this.ctx.fillStyle = '#000011';
         this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
         
-        // Render rooms
-        this.renderRooms();
+        // Save context and apply camera transform
+        this.ctx.save();
+        this.ctx.translate(-this.camera.x, -this.camera.y);
         
-        // Render hiding spots
+        // Render world elements
+        this.renderRooms();
+        this.renderFurniture();
         this.renderHideSpots();
         
         // Render flashlight effect
@@ -380,22 +443,67 @@ class MrTeddyGame {
             this.renderFlashlight();
         }
         
-        // Render Mr. Teddy (only if in flashlight beam or very close)
+        // Render Mr. Teddy
         this.renderMrTeddy();
         
         // Render player
         this.renderPlayer();
         
-        // Render horror effects
+        // Restore context
+        this.ctx.restore();
+        
+        // Render UI elements (not affected by camera)
         this.renderHorrorEffects();
     }
     
     renderRooms() {
-        this.ctx.strokeStyle = '#333';
-        this.ctx.lineWidth = 2;
+        // Room floors
+        this.ctx.fillStyle = '#1a1a2e';
+        this.rooms.forEach(room => {
+            this.ctx.fillRect(room.x, room.y, room.width, room.height);
+        });
         
+        // Room walls
+        this.ctx.strokeStyle = '#333';
+        this.ctx.lineWidth = 3;
         this.rooms.forEach(room => {
             this.ctx.strokeRect(room.x, room.y, room.width, room.height);
+        });
+        
+        // Room labels (when flashlight is on)
+        if (this.player.flashlightOn) {
+            this.ctx.fillStyle = '#666';
+            this.ctx.font = '16px Arial';
+            this.rooms.forEach(room => {
+                this.ctx.fillText(room.name, room.x + 10, room.y + 25);
+            });
+        }
+    }
+    
+    renderFurniture() {
+        this.furniture.forEach(item => {
+            this.ctx.fillStyle = item.color;
+            this.ctx.fillRect(item.x, item.y, item.width, item.height);
+            
+            // Add furniture details
+            this.ctx.strokeStyle = '#000';
+            this.ctx.lineWidth = 1;
+            this.ctx.strokeRect(item.x, item.y, item.width, item.height);
+            
+            // Add type-specific details
+            if (item.type === 'bed') {
+                this.ctx.fillStyle = '#400000';
+                this.ctx.fillRect(item.x + 5, item.y + 5, item.width - 10, item.height - 10);
+            } else if (item.type === 'bookshelf') {
+                this.ctx.strokeStyle = '#654321';
+                for (let i = 1; i < 4; i++) {
+                    const y = item.y + (item.height / 4) * i;
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(item.x, y);
+                    this.ctx.lineTo(item.x + item.width, y);
+                    this.ctx.stroke();
+                }
+            }
         });
     }
     
@@ -403,27 +511,39 @@ class MrTeddyGame {
         this.ctx.fillStyle = '#222';
         this.hideSpots.forEach(spot => {
             this.ctx.fillRect(spot.x, spot.y, spot.width, spot.height);
+            
+            // Show hide spot indicator when player is near
+            const distance = this.getDistance(this.player, spot);
+            if (distance < 60) {
+                this.ctx.fillStyle = 'rgba(0, 255, 0, 0.3)';
+                this.ctx.fillRect(spot.x - 5, spot.y - 5, spot.width + 10, spot.height + 10);
+                
+                // Show name
+                this.ctx.fillStyle = '#00ff00';
+                this.ctx.font = '12px Arial';
+                this.ctx.fillText(spot.name, spot.x, spot.y - 10);
+            }
         });
     }
     
     renderFlashlight() {
         const gradient = this.ctx.createRadialGradient(
             this.player.x, this.player.y, 10,
-            this.player.x, this.player.y, 120
+            this.player.x, this.player.y, 150
         );
         gradient.addColorStop(0, 'rgba(255, 255, 200, 0.8)');
-        gradient.addColorStop(0.5, 'rgba(255, 255, 200, 0.3)');
+        gradient.addColorStop(0.5, 'rgba(255, 255, 200, 0.4)');
         gradient.addColorStop(1, 'rgba(255, 255, 200, 0)');
         
         this.ctx.fillStyle = gradient;
         this.ctx.beginPath();
-        this.ctx.arc(this.player.x, this.player.y, 120, 0, Math.PI * 2);
+        this.ctx.arc(this.player.x, this.player.y, 150, 0, Math.PI * 2);
         this.ctx.fill();
     }
     
     renderMrTeddy() {
         const distanceToPlayer = this.getDistance(this.mrTeddy, this.player);
-        const inFlashlight = this.player.flashlightOn && distanceToPlayer < 120;
+        const inFlashlight = this.player.flashlightOn && distanceToPlayer < 150;
         const veryClose = distanceToPlayer < 30;
         
         if (inFlashlight || veryClose) {
@@ -454,20 +574,29 @@ class MrTeddyGame {
     
     renderPlayer() {
         if (this.player.hiding) {
-            // Render as semi-transparent when hiding
             this.ctx.globalAlpha = 0.3;
         }
         
-        this.ctx.fillStyle = '#4CAF50';
-        this.ctx.beginPath();
-        this.ctx.arc(this.player.x, this.player.y, this.player.size/2, 0, Math.PI * 2);
-        this.ctx.fill();
+        if (this.playerImage && this.playerImage.complete) {
+            this.ctx.drawImage(
+                this.playerImage,
+                this.player.x - this.player.size/2,
+                this.player.y - this.player.size/2,
+                this.player.size,
+                this.player.size
+            );
+        } else {
+            this.ctx.fillStyle = '#4CAF50';
+            this.ctx.beginPath();
+            this.ctx.arc(this.player.x, this.player.y, this.player.size/2, 0, Math.PI * 2);
+            this.ctx.fill();
+        }
         
         this.ctx.globalAlpha = 1;
     }
     
     renderHorrorEffects() {
-        // Screen distortion when sanity is low
+        // Screen distortion when sanity is low (UI space)
         if (this.player.sanity < 30) {
             this.ctx.fillStyle = `rgba(255, 0, 0, ${(30 - this.player.sanity) / 100})`;
             this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
@@ -586,4 +715,3 @@ class MrTeddyGame {
 window.addEventListener('load', () => {
     new MrTeddyGame();
 });
-
