@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Mr. Teddy: Cuddles Turn Cold</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Creepster&family=Nosifer&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div id="gameContainer">
+        <!-- Title Screen -->
+        <div id="titleScreen" class="screen">
+            <div class="title-content">
+                <h1 class="game-title">MR. TEDDY</h1>
+                <h2 class="game-subtitle">Cuddles Turn Cold</h2>
+                <div class="story-text">
+                    <p>You thought he was your friend.</p>
+                    <p>You held him close every night.</p>
+                    <p>But Mr. Teddy remembers everything.</p>
+                </div>
+                <button id="startBtn" class="horror-btn">Enter the House</button>
+                <div class="warning">⚠️ Use headphones for best experience</div>
+            </div>
+            <div class="teddy-silhouette"></div>
+        </div>
+
+        <!-- Game Screen -->
+        <div id="gameScreen" class="screen hidden">
+            <canvas id="gameCanvas"></canvas>
+            
+            <!-- UI Elements -->
+            <div id="gameUI">
+                <div id="timeDisplay">
+                    <span id="currentTime">12:00 AM</span>
+                    <div id="timeBar">
+                        <div id="timeProgress"></div>
+                    </div>
+                    <span>6:00 AM</span>
+                </div>
+                
+                <div id="sanityMeter">
+                    <label>Sanity</label>
+                    <div class="meter-bar">
+                        <div id="sanityLevel"></div>
+                    </div>
+                </div>
+                
+                <div id="flashlightUI">
+                    <button id="flashlightBtn" class="control-btn">🔦</button>
+                    <div id="batteryLevel">
+                        <div id="batteryBar"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Mobile Controls -->
+            <div id="mobileControls">
+                <div class="control-pad">
+                    <button id="moveUp" class="move-btn">↑</button>
+                    <div class="control-row">
+                        <button id="moveLeft" class="move-btn">←</button>
+                        <button id="hideBtn" class="control-btn">🫣</button>
+                        <button id="moveRight" class="move-btn">→</button>
+                    </div>
+                    <button id="moveDown" class="move-btn">↓</button>
+                </div>
+            </div>
+
+            <!-- Horror Overlay -->
+            <div id="horrorOverlay" class="hidden">
+                <div id="jumpscareImg"></div>
+                <div id="staticNoise"></div>
+            </div>
+
+            <!-- Audio Elements -->
+            <audio id="ambientAudio" loop>
+                <source src="ambient.mp3" type="audio/mpeg">
+            </audio>
+            <audio id="footstepsAudio">
+                <source src="footsteps.mp3" type="audio/mpeg">
+            </audio>
+            <audio id="heartbeatAudio" loop>
+                <source src="heartbeat.mp3" type="audio/mpeg">
+            </audio>
+            <audio id="jumpscareAudio">
+                <source src="jumpscare.mp3" type="audio/mpeg">
+            </audio>
+        </div>
+
+        <!-- Game Over Screen -->
+        <div id="gameOverScreen" class="screen hidden">
+            <div class="game-over-content">
+                <h1>Mr. Teddy Found You</h1>
+                <p id="deathMessage">He just wanted to play...</p>
+                <button id="restartBtn" class="horror-btn">Try Again</button>
+            </div>
+        </div>
+
+        <!-- Victory Screen -->
+        <div id="victoryScreen" class="screen hidden">
+            <div class="victory-content">
+                <h1>You Survived the Night</h1>
+                <p>But Mr. Teddy is still watching...</p>
+                <button id="playAgainBtn" class="horror-btn">Play Again</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="game.js"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
+
