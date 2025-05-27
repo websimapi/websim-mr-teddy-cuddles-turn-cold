@@ -76,6 +76,14 @@ class Game {
     loadAssets() {
         this.player.sprite.src = 'player.png';
         this.teddy.sprite.src = 'mr-teddy.png';
+        
+        // Ensure sprites are loaded before starting
+        this.player.sprite.onload = () => {
+            console.log('Player sprite loaded');
+        };
+        this.teddy.sprite.onload = () => {
+            console.log('Teddy sprite loaded');
+        };
     }
     
     setupEventListeners() {
@@ -361,12 +369,24 @@ class Game {
         
         // Draw teddy (if visible)
         if (this.flashlightOn || this.teddy.isHunting) {
-            this.ctx.drawImage(this.teddy.sprite, this.teddy.x, this.teddy.y, this.teddy.width, this.teddy.height);
+            if (this.teddy.sprite.complete && this.teddy.sprite.naturalHeight !== 0) {
+                this.ctx.drawImage(this.teddy.sprite, this.teddy.x, this.teddy.y, this.teddy.width, this.teddy.height);
+            } else {
+                // Fallback: draw a simple rectangle if sprite isn't loaded
+                this.ctx.fillStyle = '#ff0000';
+                this.ctx.fillRect(this.teddy.x, this.teddy.y, this.teddy.width, this.teddy.height);
+            }
         }
         
         // Draw player
         if (!this.player.hidden) {
-            this.ctx.drawImage(this.player.sprite, this.player.x, this.player.y, this.player.width, this.player.height);
+            if (this.player.sprite.complete && this.player.sprite.naturalHeight !== 0) {
+                this.ctx.drawImage(this.player.sprite, this.player.x, this.player.y, this.player.width, this.player.height);
+            } else {
+                // Fallback: draw a simple rectangle if sprite isn't loaded
+                this.ctx.fillStyle = '#00ff00';
+                this.ctx.fillRect(this.player.x, this.player.y, this.player.width, this.player.height);
+            }
         }
         
         // Draw flashlight effect
