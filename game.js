@@ -105,6 +105,12 @@ class MrTeddyGame {
             { from: 0, to: 14, x: 50, y: -400, width: 60, height: 20, type: 'stairs' } // Living to Attic
         ];
         
+        // Pathfinding grid
+        this.gridSize = 20;
+        this.pathfindingGrid = null;
+        this.playerPath = [];
+        this.pathIndex = 0;
+        
         this.furniture = [
             // Living Room
             { x: 50, y: 50, width: 150, height: 80, type: 'couch', color: '#8B4513' },
@@ -180,6 +186,7 @@ class MrTeddyGame {
         this.setupEventListeners();
         this.setupAudio();
         await this.loadAssets();
+        this.generatePathfindingGrid();
         await this.preGenerateJumpscares();
         this.startTitleScreen();
     }
@@ -584,41 +591,215 @@ class MrTeddyGame {
         return null;
     }
     
+    generatePathfindingGrid() {
+        const bounds = this.getWorldBounds();
+        const gridWidth = Math.ceil((bounds.maxX - bounds.minX) / this.gridSize);
+        const gridHeight = Math.ceil((bounds.maxY - bounds.minY) / this.gridSize);
+        
+        this.pathfindingGrid = {
+            width: gridWidth,
+            height: gridHeight,
+            offsetX: bounds.minX,
+            offsetY: bounds.minY,
+            cells: new Array(gridWidth * gridHeight).fill(0) // 0 = walkable, 1 = blocked
+        };
+        
+        // Mark furniture and walls as blocked
+        for (let x = 0; x < gridWidth; x++) {
+            for (let y = 0; y < gridHeight; y++) {
+                const worldX = bounds.minX + x * this.gridSize;
+                const worldY = bounds.minY + y * this.gridSize;
+                
+                if (this.isPositionBlocked(worldX, worldY)) {
+                    this.pathfindingGrid.cells[y * gridWidth + x] = 1;
+                }
+            }
+        }
+    }
+    
+    isPositionBlocked(x, y) {
+        // Check if position is outside any room
+        let inRoom = false;
+        for (const room of this.rooms) {
+            if (x >= room.x + 10 && x <= room.x + room.width - 10 &&
+                y >= room.y + 10 && y <= room.y + room.height - 10) {
+                inRoom = true;
+                break;
+            }
+        }
+        
+        if (!inRoom) {
+            // Check if in doorway
+            for (const doorway of this.doorways) {
+                if (x >= doorway.x && x <= doorway.x + doorway.width &&
+                    y >= doorway.y && y <= doorway.y + doorway.height) {
+                    return false; // Doorways are walkable
+                }
+            }
+            return true; // Outside rooms and not in doorway = blocked
+        }
+        
+        // Check furniture collision
+        for (const item of this.furniture) {
+            if (x >= item.x - 5 && x <= item.x + item.width + 5 &&
+                y >= item.y - 5 && y <= item.y + item.height + 5) {
+                return true;
+            }
+        }
+        
+        return false;
+    }
+    
+    worldToGrid(x, y) {
+        const gridX = Math.floor((x - this.pathfindingGrid.offsetX) / this.gridSize);
+        const gridY = Math.floor((y - this.pathfindingGrid.offsetY) / this.gridSize);
+        return { x: gridX, y: gridY };
+    }
+    
+    gridToWorld(gridX, gridY) {
+        const x = this.pathfindingGrid.offsetX + gridX * this.gridSize + this.gridSize / 2;
+        const y = this.pathfindingGrid.offsetY + gridY * this.gridSize + this.gridSize / 2;
+        return { x, y };
+    }
+    
+    findPath(startX, startY, endX, endY) {
+        const start = this.worldToGrid(startX, startY);
+        const end = this.worldToGrid(endX, endY);
+        
+        if (start.x < 0 || start.x >= this.pathfindingGrid.width ||
+            start.y < 0 || start.y >= this.pathfindingGrid.height ||
+            end.x < 0 || end.x >= this.pathfindingGrid.width ||
+            end.y < 0 || end.y >= this.pathfindingGrid.height) {
+            return [];
+        }
+        
+        // A* pathfinding
+        const openSet = [{ ...start, g: 0, h: this.heuristic(start, end), f: this.heuristic(start, end), parent: null }];
+        const closedSet = new Set();
+        const cameFrom = new Map();
+        
+        while (openSet.length > 0) {
+            // Find node with lowest f score
+            let current = openSet[0];
+            let currentIndex = 0;
+            for (let i = 1; i < openSet.length; i++) {
+                if (openSet[i].f < current.f) {
+                    current = openSet[i];
+                    currentIndex = i;
+                }
+            }
+            
+            openSet.splice(currentIndex, 1);
+            closedSet.add(`${current.x},${current.y}`);
+            
+            // Found the goal
+            if (current.x === end.x && current.y === end.y) {
+                const path = [];
+                let node = current;
+                while (node) {
+                    const worldPos = this.gridToWorld(node.x, node.y);
+                    path.unshift(worldPos);
+                    node = node.parent;
+                }
+                return path;
+            }
+            
+            // Check neighbors
+            const neighbors = [
+                { x: current.x - 1, y: current.y },
+                { x: current.x + 1, y: current.y },
+                { x: current.x, y: current.y - 1 },
+                { x: current.x, y: current.y + 1 },
+                { x: current.x - 1, y: current.y - 1 },
+                { x: current.x + 1, y: current.y - 1 },
+                { x: current.x - 1, y: current.y + 1 },
+                { x: current.x + 1, y: current.y + 1 }
+            ];
+            
+            for (const neighbor of neighbors) {
+                if (neighbor.x < 0 || neighbor.x >= this.pathfindingGrid.width ||
+                    neighbor.y < 0 || neighbor.y >= this.pathfindingGrid.height) {
+                    continue;
+                }
+                
+                const neighborKey = `${neighbor.x},${neighbor.y}`;
+                if (closedSet.has(neighborKey)) continue;
+                
+                const cellIndex = neighbor.y * this.pathfindingGrid.width + neighbor.x;
+                if (this.pathfindingGrid.cells[cellIndex] === 1) continue;
+                
+                const isDiagonal = neighbor.x !== current.x && neighbor.y !== current.y;
+                const gScore = current.g + (isDiagonal ? 1.414 : 1);
+                
+                let existingNode = openSet.find(n => n.x === neighbor.x && n.y === neighbor.y);
+                if (!existingNode) {
+                    existingNode = {
+                        x: neighbor.x,
+                        y: neighbor.y,
+                        g: gScore,
+                        h: this.heuristic(neighbor, end),
+                        f: gScore + this.heuristic(neighbor, end),
+                        parent: current
+                    };
+                    openSet.push(existingNode);
+                } else if (gScore < existingNode.g) {
+                    existingNode.g = gScore;
+                    existingNode.f = gScore + existingNode.h;
+                    existingNode.parent = current;
+                }
+            }
+        }
+        
+        return []; // No path found
+    }
+    
+    heuristic(a, b) {
+        return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+    }
+    
     updatePlayerMovement() {
-        if (this.player.hiding || !this.player.moving) return;
+        if (this.player.hiding) return;
         
-        const dx = this.player.targetX - this.player.x;
-        const dy = this.player.targetY - this.player.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-        
-        if (distance < 5) {
-            this.player.moving = false;
-            this.player.targetX = null;
-            this.player.targetY = null;
-            return;
-        }
-        
-        const teddyCurrentSpeed = 0.5 + (Math.min(this.gameTime / 180, 2) * 0.5);
-        const moveSpeed = teddyCurrentSpeed * 1.1;
-        const moveX = (dx / distance) * moveSpeed;
-        const moveY = (dy / distance) * moveSpeed;
-        
-        const newX = this.player.x + moveX;
-        const newY = this.player.y + moveY;
-        
-        // Boundary checking against world bounds
-        const worldBounds = this.getWorldBounds();
-        if (newX > worldBounds.minX && newX < worldBounds.maxX) {
-            this.player.x = newX;
-        }
-        if (newY > worldBounds.minY && newY < worldBounds.maxY) {
-            this.player.y = newY;
-        }
-        
-        // Play footstep sound
-        if (Math.random() < 0.1) {
-            this.audio.footsteps.currentTime = 0;
-            this.audio.footsteps.play();
+        // Follow path if one exists
+        if (this.playerPath.length > 0 && this.pathIndex < this.playerPath.length) {
+            const target = this.playerPath[this.pathIndex];
+            const dx = target.x - this.player.x;
+            const dy = target.y - this.player.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            
+            if (distance < 10) {
+                this.pathIndex++;
+                if (this.pathIndex >= this.playerPath.length) {
+                    this.playerPath = [];
+                    this.pathIndex = 0;
+                    this.player.moving = false;
+                    this.player.targetX = null;
+                    this.player.targetY = null;
+                }
+                return;
+            }
+            
+            const teddyCurrentSpeed = 0.5 + (Math.min(this.gameTime / 180, 2) * 0.5);
+            const moveSpeed = teddyCurrentSpeed * 1.1;
+            const moveX = (dx / distance) * moveSpeed;
+            const moveY = (dy / distance) * moveSpeed;
+            
+            const newX = this.player.x + moveX;
+            const newY = this.player.y + moveY;
+            
+            // Check for collisions before moving
+            if (!this.isPositionBlocked(newX, this.player.y)) {
+                this.player.x = newX;
+            }
+            if (!this.isPositionBlocked(this.player.x, newY)) {
+                this.player.y = newY;
+            }
+            
+            // Play footstep sound
+            if (Math.random() < 0.1) {
+                this.audio.footsteps.currentTime = 0;
+                this.audio.footsteps.play();
+            }
         }
     }
     
@@ -652,9 +833,16 @@ class MrTeddyGame {
     moveToTarget(worldX, worldY) {
         if (this.player.hiding) return;
         
-        this.player.targetX = worldX;
-        this.player.targetY = worldY;
-        this.player.moving = true;
+        // Find path to target
+        const path = this.findPath(this.player.x, this.player.y, worldX, worldY);
+        
+        if (path.length > 1) {
+            this.playerPath = path.slice(1); // Skip first node (current position)
+            this.pathIndex = 0;
+            this.player.moving = true;
+            this.player.targetX = worldX;
+            this.player.targetY = worldY;
+        }
     }
     
     toggleFlashlight() {
@@ -852,18 +1040,33 @@ class MrTeddyGame {
             this.ctx.globalAlpha = 0.3;
         }
         
-        // Show movement target indicator
+        // Show movement path
+        if (this.playerPath.length > 0) {
+            this.ctx.strokeStyle = 'rgba(255, 255, 0, 0.4)';
+            this.ctx.lineWidth = 2;
+            this.ctx.beginPath();
+            this.ctx.moveTo(this.player.x, this.player.y);
+            
+            for (let i = this.pathIndex; i < this.playerPath.length; i++) {
+                this.ctx.lineTo(this.playerPath[i].x, this.playerPath[i].y);
+            }
+            this.ctx.stroke();
+            
+            // Show waypoints
+            for (let i = this.pathIndex; i < this.playerPath.length; i++) {
+                this.ctx.fillStyle = 'rgba(255, 255, 0, 0.6)';
+                this.ctx.beginPath();
+                this.ctx.arc(this.playerPath[i].x, this.playerPath[i].y, 3, 0, Math.PI * 2);
+                this.ctx.fill();
+            }
+        }
+        
+        // Show final target indicator
         if (this.player.moving && this.player.targetX !== null) {
-            this.ctx.strokeStyle = 'rgba(255, 255, 0, 0.6)';
+            this.ctx.strokeStyle = 'rgba(255, 255, 0, 0.8)';
             this.ctx.lineWidth = 2;
             this.ctx.beginPath();
             this.ctx.arc(this.player.targetX, this.player.targetY, 15, 0, Math.PI * 2);
-            this.ctx.stroke();
-            
-            // Draw line to target
-            this.ctx.beginPath();
-            this.ctx.moveTo(this.player.x, this.player.y);
-            this.ctx.lineTo(this.player.targetX, this.player.targetY);
             this.ctx.stroke();
         }
         
