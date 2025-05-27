@@ -573,9 +573,20 @@ class MrTeddyGame {
     renderMrTeddy() {
         const distanceToPlayer = this.getDistance(this.mrTeddy, this.player);
         const inFlashlight = this.player.flashlightOn && distanceToPlayer < 150;
-        const veryClose = distanceToPlayer < 30;
+        const veryClose = distanceToPlayer < 50;
+        const occasionalGlimpse = distanceToPlayer < 100 && Math.random() < 0.1;
+        const darkSilhouette = distanceToPlayer < 80 && !this.player.flashlightOn;
         
-        if (inFlashlight || veryClose) {
+        if (inFlashlight || veryClose || occasionalGlimpse || darkSilhouette) {
+            // Set opacity based on visibility condition
+            if (darkSilhouette && !veryClose) {
+                this.ctx.globalAlpha = 0.3;
+            } else if (occasionalGlimpse && !inFlashlight && !veryClose) {
+                this.ctx.globalAlpha = 0.6;
+            } else {
+                this.ctx.globalAlpha = 1;
+            }
+            
             if (this.mrTeddy.image && this.mrTeddy.image.complete) {
                 this.ctx.drawImage(
                     this.mrTeddy.image,
@@ -586,18 +597,24 @@ class MrTeddyGame {
                 );
             } else {
                 // Fallback rendering
-                this.ctx.fillStyle = '#8B4513';
+                this.ctx.fillStyle = darkSilhouette ? '#2a1810' : '#8B4513';
                 this.ctx.beginPath();
                 this.ctx.arc(this.mrTeddy.x, this.mrTeddy.y, this.mrTeddy.size/2, 0, Math.PI * 2);
                 this.ctx.fill();
                 
-                // Glowing red eyes
-                this.ctx.fillStyle = '#ff0000';
+                // Glowing red eyes - more visible when close
+                this.ctx.fillStyle = veryClose ? '#ff3333' : '#ff0000';
+                const eyeGlow = veryClose ? 4 : 3;
+                this.ctx.shadowColor = '#ff0000';
+                this.ctx.shadowBlur = eyeGlow;
                 this.ctx.beginPath();
                 this.ctx.arc(this.mrTeddy.x - 8, this.mrTeddy.y - 5, 3, 0, Math.PI * 2);
                 this.ctx.arc(this.mrTeddy.x + 8, this.mrTeddy.y - 5, 3, 0, Math.PI * 2);
                 this.ctx.fill();
+                this.ctx.shadowBlur = 0;
             }
+            
+            this.ctx.globalAlpha = 1;
         }
     }
     
