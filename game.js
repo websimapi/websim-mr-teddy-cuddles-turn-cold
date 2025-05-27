@@ -39,6 +39,10 @@ class MrTeddyGame {
         this.gameTime = 0; // 0 = 12:00 AM, 360 = 6:00 AM
         this.gameSpeed = 0.1; // How fast time progresses
         
+        // Pre-generated jumpscare images
+        this.jumpscareImages = [];
+        this.jumpscareImagesLoaded = false;
+        
         this.rooms = [
             { x: 0, y: 0, width: 400, height: 300, name: 'Living Room' },
             { x: 400, y: 0, width: 400, height: 300, name: 'Kitchen' },
@@ -88,6 +92,7 @@ class MrTeddyGame {
         this.setupEventListeners();
         this.setupAudio();
         await this.loadAssets();
+        await this.preGenerateJumpscares();
         this.startTitleScreen();
     }
     
@@ -573,20 +578,9 @@ class MrTeddyGame {
     renderMrTeddy() {
         const distanceToPlayer = this.getDistance(this.mrTeddy, this.player);
         const inFlashlight = this.player.flashlightOn && distanceToPlayer < 150;
-        const veryClose = distanceToPlayer < 50;
-        const occasionalGlimpse = distanceToPlayer < 100 && Math.random() < 0.1;
-        const darkSilhouette = distanceToPlayer < 80 && !this.player.flashlightOn;
+        const veryClose = distanceToPlayer < 30;
         
-        if (inFlashlight || veryClose || occasionalGlimpse || darkSilhouette) {
-            // Set opacity based on visibility condition
-            if (darkSilhouette && !veryClose) {
-                this.ctx.globalAlpha = 0.3;
-            } else if (occasionalGlimpse && !inFlashlight && !veryClose) {
-                this.ctx.globalAlpha = 0.6;
-            } else {
-                this.ctx.globalAlpha = 1;
-            }
-            
+        if (inFlashlight || veryClose) {
             if (this.mrTeddy.image && this.mrTeddy.image.complete) {
                 this.ctx.drawImage(
                     this.mrTeddy.image,
@@ -597,24 +591,18 @@ class MrTeddyGame {
                 );
             } else {
                 // Fallback rendering
-                this.ctx.fillStyle = darkSilhouette ? '#2a1810' : '#8B4513';
+                this.ctx.fillStyle = '#8B4513';
                 this.ctx.beginPath();
                 this.ctx.arc(this.mrTeddy.x, this.mrTeddy.y, this.mrTeddy.size/2, 0, Math.PI * 2);
                 this.ctx.fill();
                 
-                // Glowing red eyes - more visible when close
-                this.ctx.fillStyle = veryClose ? '#ff3333' : '#ff0000';
-                const eyeGlow = veryClose ? 4 : 3;
-                this.ctx.shadowColor = '#ff0000';
-                this.ctx.shadowBlur = eyeGlow;
+                // Glowing red eyes
+                this.ctx.fillStyle = '#ff0000';
                 this.ctx.beginPath();
                 this.ctx.arc(this.mrTeddy.x - 8, this.mrTeddy.y - 5, 3, 0, Math.PI * 2);
                 this.ctx.arc(this.mrTeddy.x + 8, this.mrTeddy.y - 5, 3, 0, Math.PI * 2);
                 this.ctx.fill();
-                this.ctx.shadowBlur = 0;
             }
-            
-            this.ctx.globalAlpha = 1;
         }
     }
     
@@ -753,21 +741,48 @@ class MrTeddyGame {
         document.getElementById('victoryScreen').classList.remove('hidden');
     }
     
+    async preGenerateJumpscares() {
+        const jumpscarePrompts = [
+            "Extreme close-up of a terrifying teddy bear face with glowing red eyes, torn fabric, missing patches, sharp teeth visible through ripped mouth, dark shadows, horror movie style, very scary",
+            "Horrifying teddy bear with button eyes falling out, stuffing exposed, dirty matted fur, menacing grin, dark atmospheric lighting, nightmare fuel",
+            "Creepy teddy bear head tilted unnaturally, one eye missing, stitched smile torn open, blood stains on brown fur, horror movie poster style",
+            "Terrifying close-up of teddy bear with cracked plastic eyes, torn ear, exposed metal framework, dystopian horror aesthetic, very frightening"
+        ];
+        
+        try {
+            for (const prompt of jumpscarePrompts) {
+                const result = await websim.imageGen({
+                    prompt: prompt,
+                    aspect_ratio: "1:1"
+                });
+                this.jumpscareImages.push(result.url);
+            }
+            this.jumpscareImagesLoaded = true;
+        } catch (error) {
+            console.warn("Failed to pre-generate jumpscare images:", error);
+            this.jumpscareImagesLoaded = false;
+        }
+    }
+    
     async showJumpscare() {
         const overlay = document.getElementById('horrorOverlay');
         const jumpscareImg = document.getElementById('jumpscareImg');
         
-        // Generate jumpscare image
-        const result = await websim.imageGen({
-            prompt: "Extreme close-up of a terrifying teddy bear face with glowing red eyes, torn fabric, missing patches, sharp teeth visible through ripped mouth, dark shadows, horror movie style, very scary",
-            aspect_ratio: "1:1"
-        });
+        // Use pre-generated jumpscare image
+        if (this.jumpscareImagesLoaded && this.jumpscareImages.length > 0) {
+            const randomImage = this.jumpscareImages[Math.floor(Math.random() * this.jumpscareImages.length)];
+            jumpscareImg.style.backgroundImage = `url(${randomImage})`;
+        } else {
+            // Fallback to simple scary text if images failed to load
+            jumpscareImg.style.background = '#000';
+            jumpscareImg.innerHTML = '<div style="color: red; font-size: 4rem; text-align: center; line-height: 100vh; font-family: Creepster;">MR. TEDDY FOUND YOU!</div>';
+        }
         
-        jumpscareImg.style.backgroundImage = `url(${result.url})`;
         overlay.classList.remove('hidden');
         
         setTimeout(() => {
             overlay.classList.add('hidden');
+            jumpscareImg.innerHTML = '';
         }, 1500);
     }
     
