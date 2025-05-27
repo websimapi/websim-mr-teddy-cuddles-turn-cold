@@ -722,14 +722,13 @@ class MrTeddyGame {
         this.audio.ambient.pause();
         this.audio.heartbeat.pause();
         
-        // Play jumpscare
+        // Play jumpscare immediately
         this.audio.jumpscare.play();
-        this.showJumpscare();
+        await this.showJumpscare();
         
-        setTimeout(() => {
-            document.getElementById('gameScreen').classList.add('hidden');
-            document.getElementById('gameOverScreen').classList.remove('hidden');
-        }, 2000);
+        // Show game over screen immediately after jumpscare
+        document.getElementById('gameScreen').classList.add('hidden');
+        document.getElementById('gameOverScreen').classList.remove('hidden');
     }
     
     gameWin() {
@@ -780,10 +779,14 @@ class MrTeddyGame {
         
         overlay.classList.remove('hidden');
         
-        setTimeout(() => {
-            overlay.classList.add('hidden');
-            jumpscareImg.innerHTML = '';
-        }, 1500);
+        // Return a promise that resolves after jumpscare duration
+        return new Promise(resolve => {
+            setTimeout(() => {
+                overlay.classList.add('hidden');
+                jumpscareImg.innerHTML = '';
+                resolve();
+            }, 1500);
+        });
     }
     
     getWorldBounds() {
