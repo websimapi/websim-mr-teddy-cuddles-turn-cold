@@ -1,66 +1,94 @@
-class Game {
+class MrTeddyGame {
     constructor() {
         this.canvas = document.getElementById('gameCanvas');
         this.ctx = this.canvas.getContext('2d');
-        this.gameState = 'title';
+        this.gameState = 'title'; // title, playing, gameOver, victory
         
-        // Game settings
-        this.roomWidth = 800;
-        this.roomHeight = 600;
-        this.cameraX = 0;
-        this.cameraY = 0;
+        // Camera system
+        this.camera = {
+            x: 0,
+            y: 0,
+            smoothing: 0.1
+        };
         
-        // Player
+        // Game variables
         this.player = {
+            x: 400,
+            y: 300,
+            size: 20,
+            speed: 2,
+            hiding: false,
+            sanity: 100,
+            flashlightOn: false,
+            battery: 100,
+            targetX: null,
+            targetY: null,
+            moving: false
+        };
+        
+        this.mrTeddy = {
             x: 100,
             y: 100,
-            width: 32,
-            height: 32,
-            speed: 2,
-            sprite: new Image(),
-            hidden: false
-        };
-        
-        // Mr. Teddy
-        this.teddy = {
-            x: 600,
-            y: 400,
-            width: 48,
-            height: 48,
+            size: 40,
             speed: 0.5,
-            sprite: new Image(),
-            lastPlayerPos: { x: 0, y: 0 },
-            huntCooldown: 0,
-            isHunting: false
+            state: 'wandering', // wandering, hunting, watching
+            lastSeen: 0,
+            image: null
         };
         
-        // Game stats
-        this.time = 0; // 0 = midnight, 360 = 6am
-        this.sanity = 100;
-        this.flashlightOn = false;
-        this.battery = 100;
+        this.gameTime = 0; // 0 = 12:00 AM, 360 = 6:00 AM
+        this.gameSpeed = 0.1; // How fast time progresses
         
-        // Input
-        this.keys = {};
-        this.mousePos = { x: 0, y: 0 };
-        this.clickToMove = { x: null, y: null };
+        this.rooms = [
+            { x: 0, y: 0, width: 400, height: 300, name: 'Living Room' },
+            { x: 400, y: 0, width: 400, height: 300, name: 'Kitchen' },
+            { x: 800, y: 0, width: 300, height: 300, name: 'Dining Room' },
+            { x: 0, y: 300, width: 300, height: 250, name: 'Bedroom' },
+            { x: 300, y: 300, width: 250, height: 250, name: 'Bathroom' },
+            { x: 550, y: 300, width: 200, height: 250, name: 'Closet' },
+            { x: 750, y: 300, width: 350, height: 250, name: 'Basement' },
+            { x: 0, y: 550, width: 400, height: 200, name: 'Attic' },
+            { x: 400, y: 550, width: 300, height: 200, name: 'Study' }
+        ];
         
-        // Audio
-        this.audio = {
-            ambient: document.getElementById('ambientAudio'),
-            footsteps: document.getElementById('footstepsAudio'),
-            heartbeat: document.getElementById('heartbeatAudio'),
-            jumpscare: document.getElementById('jumpscareAudio')
-        };
+        this.furniture = [
+            // Living Room
+            { x: 50, y: 50, width: 120, height: 60, type: 'couch', color: '#8B4513' },
+            { x: 200, y: 100, width: 80, height: 80, type: 'table', color: '#654321' },
+            { x: 320, y: 30, width: 60, height: 100, type: 'bookshelf', color: '#8B4513' },
+            
+            // Kitchen
+            { x: 420, y: 20, width: 150, height: 40, type: 'counter', color: '#A0A0A0' },
+            { x: 600, y: 20, width: 80, height: 60, type: 'fridge', color: '#E0E0E0' },
+            { x: 450, y: 100, width: 60, height: 60, type: 'table', color: '#654321' },
+            
+            // Bedroom
+            { x: 20, y: 320, width: 100, height: 80, type: 'bed', color: '#8B0000' },
+            { x: 150, y: 320, width: 60, height: 40, type: 'dresser', color: '#8B4513' },
+            { x: 220, y: 480, width: 60, height: 60, type: 'chair', color: '#654321' },
+            
+            // Study
+            { x: 420, y: 570, width: 120, height: 60, type: 'desk', color: '#654321' },
+            { x: 580, y: 570, width: 80, height: 150, type: 'bookshelf', color: '#8B4513' }
+        ];
+        
+        this.hideSpots = [
+            { x: 20, y: 380, width: 100, height: 20, name: 'Under bed' }, // Under bed
+            { x: 50, y: 50, width: 120, height: 60, name: 'Behind couch' }, // Behind couch
+            { x: 570, y: 320, width: 60, height: 60, name: 'In closet' },  // In closet
+            { x: 420, y: 570, width: 120, height: 60, name: 'Under desk' }, // Under desk
+            { x: 320, y: 30, width: 60, height: 100, name: 'Behind bookshelf' } // Behind bookshelf
+        ];
         
         this.init();
     }
     
-    init() {
+    async init() {
         this.setupCanvas();
-        this.loadAssets();
         this.setupEventListeners();
-        this.setupUI();
+        this.setupAudio();
+        await this.loadAssets();
+        this.startTitleScreen();
     }
     
     setupCanvas() {
@@ -73,412 +101,615 @@ class Game {
         });
     }
     
-    loadAssets() {
-        this.player.sprite.src = 'player.png';
-        this.teddy.sprite.src = 'mr-teddy.png';
-        
-        // Ensure sprites are loaded before starting
-        this.player.sprite.onload = () => {
-            console.log('Player sprite loaded');
-        };
-        this.teddy.sprite.onload = () => {
-            console.log('Teddy sprite loaded');
-        };
-    }
-    
     setupEventListeners() {
-        // Keyboard
-        document.addEventListener('keydown', (e) => {
-            this.keys[e.key.toLowerCase()] = true;
+        // Title screen
+        document.getElementById('startBtn').addEventListener('click', () => {
+            this.startGame();
         });
         
-        document.addEventListener('keyup', (e) => {
-            this.keys[e.key.toLowerCase()] = false;
+        // Game controls
+        document.getElementById('flashlightBtn').addEventListener('click', () => {
+            this.toggleFlashlight();
         });
         
-        // Mouse/Touch
+        document.getElementById('hideBtn').addEventListener('click', () => {
+            this.toggleHide();
+        });
+
+        // Click to move - canvas click handler
         this.canvas.addEventListener('click', (e) => {
-            if (this.gameState === 'playing') {
-                const rect = this.canvas.getBoundingClientRect();
-                const x = e.clientX - rect.left;
-                const y = e.clientY - rect.top;
-                
-                // Convert screen coordinates to world coordinates
-                this.clickToMove.x = x + this.cameraX - this.canvas.width / 2;
-                this.clickToMove.y = y + this.cameraY - this.canvas.height / 2;
-            }
+            if (this.gameState !== 'playing') return;
+            
+            const rect = this.canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+            
+            // Convert screen coordinates to world coordinates
+            const worldX = clickX + this.camera.x;
+            const worldY = clickY + this.camera.y;
+            
+            this.moveToTarget(worldX, worldY);
         });
         
-        this.canvas.addEventListener('touchstart', (e) => {
-            e.preventDefault();
-            if (this.gameState === 'playing') {
-                const rect = this.canvas.getBoundingClientRect();
-                const touch = e.touches[0];
-                const x = touch.clientX - rect.left;
-                const y = touch.clientY - rect.top;
-                
-                this.clickToMove.x = x + this.cameraX - this.canvas.width / 2;
-                this.clickToMove.y = y + this.cameraY - this.canvas.height / 2;
-            }
-        });
-        
-        // Mobile controls
-        this.setupMobileControls();
-        
-        // UI buttons
-        document.getElementById('startBtn').addEventListener('click', () => this.startGame());
-        document.getElementById('restartBtn').addEventListener('click', () => this.startGame());
-        document.getElementById('playAgainBtn').addEventListener('click', () => this.startGame());
-        document.getElementById('flashlightBtn').addEventListener('click', () => this.toggleFlashlight());
-        document.getElementById('hideBtn').addEventListener('click', () => this.toggleHide());
-    }
-    
-    setupMobileControls() {
-        const controls = {
+        // Mobile movement controls
+        const moveButtons = {
             'moveUp': { x: 0, y: -1 },
             'moveDown': { x: 0, y: 1 },
             'moveLeft': { x: -1, y: 0 },
             'moveRight': { x: 1, y: 0 }
         };
         
-        Object.keys(controls).forEach(id => {
+        Object.entries(moveButtons).forEach(([id, direction]) => {
             const btn = document.getElementById(id);
-            if (btn) {
-                btn.addEventListener('touchstart', (e) => {
-                    e.preventDefault();
-                    const dir = controls[id];
-                    this.keys[`mobile_${dir.x}_${dir.y}`] = true;
-                });
-                
-                btn.addEventListener('touchend', (e) => {
-                    e.preventDefault();
-                    const dir = controls[id];
-                    this.keys[`mobile_${dir.x}_${dir.y}`] = false;
-                });
+            btn.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                this.movePlayer(direction.x, direction.y);
+            });
+            btn.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                this.movePlayer(direction.x, direction.y);
+            });
+        });
+        
+        // Restart buttons
+        document.getElementById('restartBtn').addEventListener('click', () => {
+            this.startGame();
+        });
+        
+        document.getElementById('playAgainBtn').addEventListener('click', () => {
+            this.startGame();
+        });
+        
+        // Keyboard controls for desktop
+        document.addEventListener('keydown', (e) => {
+            if (this.gameState !== 'playing') return;
+            
+            switch(e.code) {
+                case 'ArrowUp':
+                case 'KeyW':
+                    this.movePlayer(0, -1);
+                    break;
+                case 'ArrowDown':
+                case 'KeyS':
+                    this.movePlayer(0, 1);
+                    break;
+                case 'ArrowLeft':
+                case 'KeyA':
+                    this.movePlayer(-1, 0);
+                    break;
+                case 'ArrowRight':
+                case 'KeyD':
+                    this.movePlayer(1, 0);
+                    break;
+                case 'Space':
+                    this.toggleFlashlight();
+                    break;
+                case 'KeyH':
+                    this.toggleHide();
+                    break;
             }
         });
     }
     
-    setupUI() {
-        // Set initial UI values
-        this.updateUI();
+    setupAudio() {
+        this.audio = {
+            ambient: document.getElementById('ambientAudio'),
+            footsteps: document.getElementById('footstepsAudio'),
+            heartbeat: document.getElementById('heartbeatAudio'),
+            jumpscare: document.getElementById('jumpscareAudio')
+        };
+        
+        // Set volumes
+        this.audio.ambient.volume = 0.3;
+        this.audio.footsteps.volume = 0.5;
+        this.audio.heartbeat.volume = 0.6;
+        this.audio.jumpscare.volume = 0.8;
+    }
+    
+    async loadAssets() {
+        // Load Mr. Teddy image
+        this.mrTeddy.image = new Image();
+        this.mrTeddy.image.src = 'mr-teddy.png';
+        
+        // Load other assets as needed
+        this.playerImage = new Image();
+        this.playerImage.src = 'player.png';
+    }
+    
+    startTitleScreen() {
+        this.gameState = 'title';
+        document.getElementById('titleScreen').classList.remove('hidden');
+        document.getElementById('gameScreen').classList.add('hidden');
+        document.getElementById('gameOverScreen').classList.add('hidden');
+        document.getElementById('victoryScreen').classList.add('hidden');
     }
     
     startGame() {
         this.gameState = 'playing';
-        this.time = 0;
-        this.sanity = 100;
-        this.battery = 100;
-        this.flashlightOn = false;
-        this.player.hidden = false;
+        this.gameTime = 0;
+        this.player.sanity = 100;
+        this.player.battery = 100;
+        this.player.hiding = false;
+        this.player.flashlightOn = false;
+        this.player.x = 400;
+        this.player.y = 300;
         
-        // Reset positions
-        this.player.x = 100;
-        this.player.y = 100;
-        this.teddy.x = 600;
-        this.teddy.y = 400;
-        this.teddy.isHunting = false;
-        this.teddy.huntCooldown = 0;
+        this.mrTeddy.x = 100;
+        this.mrTeddy.y = 100;
+        this.mrTeddy.state = 'wandering';
+        this.mrTeddy.lastSeen = 0;
         
-        // Show game screen
         document.getElementById('titleScreen').classList.add('hidden');
+        document.getElementById('gameScreen').classList.remove('hidden');
         document.getElementById('gameOverScreen').classList.add('hidden');
         document.getElementById('victoryScreen').classList.add('hidden');
-        document.getElementById('gameScreen').classList.remove('hidden');
         
-        // Start audio
         this.audio.ambient.play();
-        
-        // Start game loop
         this.gameLoop();
     }
     
     gameLoop() {
-        if (this.gameState === 'playing') {
-            this.update();
-            this.render();
-            requestAnimationFrame(() => this.gameLoop());
-        }
+        if (this.gameState !== 'playing') return;
+        
+        this.update();
+        this.render();
+        this.updateUI();
+        
+        requestAnimationFrame(() => this.gameLoop());
     }
     
     update() {
-        this.updatePlayer();
-        this.updateTeddy();
-        this.updateGame();
+        // Update game time
+        this.gameTime += this.gameSpeed;
+        
+        // Update camera to follow player
         this.updateCamera();
-        this.updateUI();
-    }
-    
-    updatePlayer() {
-        let moveX = 0;
-        let moveY = 0;
         
-        // Keyboard input
-        if (this.keys['w'] || this.keys['arrowup'] || this.keys['mobile_0_-1']) moveY -= 1;
-        if (this.keys['s'] || this.keys['arrowdown'] || this.keys['mobile_0_1']) moveY += 1;
-        if (this.keys['a'] || this.keys['arrowleft'] || this.keys['mobile_-1_0']) moveX -= 1;
-        if (this.keys['d'] || this.keys['arrowright'] || this.keys['mobile_1_0']) moveX += 1;
+        // Update player movement
+        this.updatePlayerMovement();
         
-        // Click to move
-        if (this.clickToMove.x !== null) {
-            const dx = this.clickToMove.x - this.player.x;
-            const dy = this.clickToMove.y - this.player.y;
-            const distance = Math.sqrt(dx * dx + dy * dy);
-            
-            if (distance > 5) {
-                moveX = dx / distance;
-                moveY = dy / distance;
-            } else {
-                this.clickToMove.x = null;
-                this.clickToMove.y = null;
-            }
+        // Check win condition (survive until 6 AM)
+        if (this.gameTime >= 360) {
+            this.gameWin();
+            return;
         }
         
-        // Apply movement
-        if (moveX !== 0 || moveY !== 0) {
-            this.player.x += moveX * this.player.speed;
-            this.player.y += moveY * this.player.speed;
-            
-            // Keep player in bounds
-            this.player.x = Math.max(0, Math.min(this.roomWidth - this.player.width, this.player.x));
-            this.player.y = Math.max(0, Math.min(this.roomHeight - this.player.height, this.player.y));
-            
-            // Play footstep sound occasionally
-            if (Math.random() < 0.1) {
-                this.audio.footsteps.currentTime = 0;
-                this.audio.footsteps.play();
-            }
-        }
-    }
-    
-    updateTeddy() {
-        // Hunt behavior
-        if (!this.teddy.isHunting && this.teddy.huntCooldown <= 0) {
-            if (Math.random() < 0.01) { // 1% chance per frame to start hunting
-                this.teddy.isHunting = true;
-                this.teddy.lastPlayerPos.x = this.player.x;
-                this.teddy.lastPlayerPos.y = this.player.y;
-            }
-        }
+        // Update Mr. Teddy AI
+        this.updateMrTeddy();
         
-        if (this.teddy.isHunting) {
-            // Move towards last known player position
-            const dx = this.teddy.lastPlayerPos.x - this.teddy.x;
-            const dy = this.teddy.lastPlayerPos.y - this.teddy.y;
-            const distance = Math.sqrt(dx * dx + dy * dy);
-            
-            if (distance > 10) {
-                this.teddy.x += (dx / distance) * this.teddy.speed;
-                this.teddy.y += (dy / distance) * this.teddy.speed;
-            } else {
-                this.teddy.isHunting = false;
-                this.teddy.huntCooldown = 300; // 5 seconds at 60fps
-            }
-            
-            // Update player position if player is visible
-            if (!this.player.hidden && this.flashlightOn) {
-                this.teddy.lastPlayerPos.x = this.player.x;
-                this.teddy.lastPlayerPos.y = this.player.y;
-            }
-        }
-        
-        if (this.teddy.huntCooldown > 0) {
-            this.teddy.huntCooldown--;
-        }
-        
-        // Check collision with player
-        const dx = this.player.x - this.teddy.x;
-        const dy = this.player.y - this.teddy.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-        
-        if (distance < 50 && !this.player.hidden) {
-            this.gameOver();
-        }
-    }
-    
-    updateGame() {
-        // Time progression
-        this.time += 0.1;
-        
-        // Battery drain when flashlight is on
-        if (this.flashlightOn && this.battery > 0) {
-            this.battery -= 0.05;
-            if (this.battery <= 0) {
-                this.battery = 0;
-                this.flashlightOn = false;
-            }
-        }
-        
-        // Sanity effects
-        if (this.flashlightOn) {
-            this.sanity = Math.min(100, this.sanity + 0.02);
-        } else {
-            this.sanity = Math.max(0, this.sanity - 0.01);
-        }
-        
-        // Heartbeat when sanity is low
-        if (this.sanity < 30) {
-            if (this.audio.heartbeat.paused) {
-                this.audio.heartbeat.play();
-            }
-        } else {
-            this.audio.heartbeat.pause();
-        }
-        
-        // Check win condition
-        if (this.time >= 360) { // 6 AM
-            this.victory();
-        }
-        
-        // Check lose condition
-        if (this.sanity <= 0) {
+        // Check collision with Mr. Teddy
+        if (this.checkCollision(this.player, this.mrTeddy) && !this.player.hiding) {
             this.gameOver();
         }
     }
     
     updateCamera() {
-        // Follow player
-        this.cameraX = this.player.x - this.canvas.width / 2;
-        this.cameraY = this.player.y - this.canvas.height / 2;
+        const targetX = this.player.x - this.canvas.width / 2;
+        const targetY = this.player.y - this.canvas.height / 2;
         
-        // Keep camera in bounds
-        this.cameraX = Math.max(0, Math.min(this.roomWidth - this.canvas.width, this.cameraX));
-        this.cameraY = Math.max(0, Math.min(this.roomHeight - this.canvas.height, this.cameraY));
+        this.camera.x += (targetX - this.camera.x) * this.camera.smoothing;
+        this.camera.y += (targetY - this.camera.y) * this.camera.smoothing;
     }
     
-    render() {
-        // Clear canvas
-        this.ctx.fillStyle = '#001122';
-        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    updateMrTeddy() {
+        const distanceToPlayer = this.getDistance(this.mrTeddy, this.player);
         
-        // Save context for camera transform
-        this.ctx.save();
-        this.ctx.translate(-this.cameraX, -this.cameraY);
+        // State machine for Mr. Teddy
+        switch(this.mrTeddy.state) {
+            case 'wandering':
+                this.mrTeddyWander();
+                if (distanceToPlayer < 100 && this.player.flashlightOn) {
+                    this.mrTeddy.state = 'hunting';
+                    this.mrTeddy.lastSeen = Date.now();
+                }
+                break;
+                
+            case 'hunting':
+                this.mrTeddyHunt();
+                if (distanceToPlayer > 200 || this.player.hiding) {
+                    this.mrTeddy.state = 'wandering';
+                }
+                break;
+                
+            case 'watching':
+                // Mr. Teddy stays still and watches
+                if (distanceToPlayer < 50) {
+                    this.mrTeddy.state = 'hunting';
+                }
+                break;
+        }
         
-        // Draw room background
-        this.ctx.fillStyle = '#002244';
-        this.ctx.fillRect(0, 0, this.roomWidth, this.roomHeight);
+        // Increase difficulty over time
+        const difficulty = Math.min(this.gameTime / 180, 2); // Max 2x speed at 3 AM
+        this.mrTeddy.speed = 0.5 + (difficulty * 0.5);
+    }
+    
+    mrTeddyWander() {
+        // Random movement
+        if (Math.random() < 0.02) {
+            const angle = Math.random() * Math.PI * 2;
+            this.mrTeddy.targetX = this.mrTeddy.x + Math.cos(angle) * 100;
+            this.mrTeddy.targetY = this.mrTeddy.y + Math.sin(angle) * 100;
+        }
         
-        // Draw room walls
-        this.ctx.strokeStyle = '#ffffff';
-        this.ctx.lineWidth = 2;
-        this.ctx.strokeRect(0, 0, this.roomWidth, this.roomHeight);
-        
-        // Draw furniture/obstacles
-        this.drawFurniture();
-        
-        // Draw teddy (if visible)
-        if (this.flashlightOn || this.teddy.isHunting) {
-            if (this.teddy.sprite.complete && this.teddy.sprite.naturalHeight !== 0) {
-                this.ctx.drawImage(this.teddy.sprite, this.teddy.x, this.teddy.y, this.teddy.width, this.teddy.height);
-            } else {
-                // Fallback: draw a simple rectangle if sprite isn't loaded
-                this.ctx.fillStyle = '#ff0000';
-                this.ctx.fillRect(this.teddy.x, this.teddy.y, this.teddy.width, this.teddy.height);
+        if (this.mrTeddy.targetX !== undefined) {
+            const dx = this.mrTeddy.targetX - this.mrTeddy.x;
+            const dy = this.mrTeddy.targetY - this.mrTeddy.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            
+            if (distance > 5) {
+                this.mrTeddy.x += (dx / distance) * this.mrTeddy.speed;
+                this.mrTeddy.y += (dy / distance) * this.mrTeddy.speed;
             }
         }
+    }
+    
+    mrTeddyHunt() {
+        // Move towards player
+        const dx = this.player.x - this.mrTeddy.x;
+        const dy = this.player.y - this.mrTeddy.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
         
-        // Draw player
-        if (!this.player.hidden) {
-            if (this.player.sprite.complete && this.player.sprite.naturalHeight !== 0) {
-                this.ctx.drawImage(this.player.sprite, this.player.x, this.player.y, this.player.width, this.player.height);
-            } else {
-                // Fallback: draw a simple rectangle if sprite isn't loaded
-                this.ctx.fillStyle = '#00ff00';
-                this.ctx.fillRect(this.player.x, this.player.y, this.player.width, this.player.height);
-            }
+        if (distance > 0) {
+            this.mrTeddy.x += (dx / distance) * this.mrTeddy.speed * 1.5;
+            this.mrTeddy.y += (dy / distance) * this.mrTeddy.speed * 1.5;
         }
         
-        // Draw flashlight effect
-        if (this.flashlightOn && this.battery > 0) {
-            this.drawFlashlight();
-        }
-        
-        // Restore context
-        this.ctx.restore();
-        
-        // Draw darkness overlay
-        if (!this.flashlightOn || this.battery <= 0) {
-            this.ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
-            this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        // Play heartbeat when close
+        const distanceToPlayer = this.getDistance(this.mrTeddy, this.player);
+        if (distanceToPlayer < 80) {
+            this.audio.heartbeat.play();
+            this.player.sanity = Math.max(0, this.player.sanity - 0.2);
         }
     }
     
-    drawFurniture() {
-        // Simple furniture representation
-        this.ctx.fillStyle = '#8B4513';
+    updatePlayerMovement() {
+        if (this.player.hiding || !this.player.moving) return;
         
-        // Bed
-        this.ctx.fillRect(50, 450, 120, 80);
+        const dx = this.player.targetX - this.player.x;
+        const dy = this.player.targetY - this.player.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
         
-        // Dresser
-        this.ctx.fillRect(600, 50, 80, 60);
+        if (distance < 5) {
+            this.player.moving = false;
+            this.player.targetX = null;
+            this.player.targetY = null;
+            return;
+        }
         
-        // Closet
-        this.ctx.fillRect(700, 400, 60, 120);
+        const teddyCurrentSpeed = 0.5 + (Math.min(this.gameTime / 180, 2) * 0.5);
+        const moveSpeed = teddyCurrentSpeed * 1.1;
+        const moveX = (dx / distance) * moveSpeed;
+        const moveY = (dy / distance) * moveSpeed;
         
-        // Chair
-        this.ctx.fillRect(300, 200, 40, 40);
+        const newX = this.player.x + moveX;
+        const newY = this.player.y + moveY;
+        
+        // Boundary checking against world bounds
+        const worldBounds = this.getWorldBounds();
+        if (newX > worldBounds.minX && newX < worldBounds.maxX) {
+            this.player.x = newX;
+        }
+        if (newY > worldBounds.minY && newY < worldBounds.maxY) {
+            this.player.y = newY;
+        }
+        
+        // Play footstep sound
+        if (Math.random() < 0.1) {
+            this.audio.footsteps.currentTime = 0;
+            this.audio.footsteps.play();
+        }
     }
     
-    drawFlashlight() {
-        const gradient = this.ctx.createRadialGradient(
-            this.player.x + this.player.width / 2,
-            this.player.y + this.player.height / 2,
-            0,
-            this.player.x + this.player.width / 2,
-            this.player.y + this.player.height / 2,
-            100
-        );
+    movePlayer(dx, dy) {
+        if (this.player.hiding) return;
         
-        gradient.addColorStop(0, 'rgba(255, 255, 255, 0.3)');
-        gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        // Stop click-to-move when using keyboard/buttons
+        this.player.moving = false;
+        this.player.targetX = null;
+        this.player.targetY = null;
         
-        this.ctx.fillStyle = gradient;
-        this.ctx.beginPath();
-        this.ctx.arc(
-            this.player.x + this.player.width / 2,
-            this.player.y + this.player.height / 2,
-            100,
-            0,
-            Math.PI * 2
-        );
-        this.ctx.fill();
+        const newX = this.player.x + dx * this.player.speed * 3;
+        const newY = this.player.y + dy * this.player.speed * 3;
+        
+        // Boundary checking against world bounds
+        const worldBounds = this.getWorldBounds();
+        if (newX > worldBounds.minX && newX < worldBounds.maxX) {
+            this.player.x = newX;
+        }
+        if (newY > worldBounds.minY && newY < worldBounds.maxY) {
+            this.player.y = newY;
+        }
+        
+        // Play footstep sound
+        if (Math.random() < 0.1) {
+            this.audio.footsteps.currentTime = 0;
+            this.audio.footsteps.play();
+        }
     }
     
-    updateUI() {
-        // Time display
-        const hours = Math.floor(this.time / 60);
-        const minutes = Math.floor(this.time % 60);
-        const timeString = `${12 + hours}:${minutes.toString().padStart(2, '0')} AM`;
-        document.getElementById('currentTime').textContent = timeString;
+    moveToTarget(worldX, worldY) {
+        if (this.player.hiding) return;
         
-        const timeProgress = (this.time / 360) * 100;
-        document.getElementById('timeProgress').style.width = `${timeProgress}%`;
-        
-        // Sanity meter
-        document.getElementById('sanityLevel').style.width = `${this.sanity}%`;
-        
-        // Battery level
-        document.getElementById('batteryBar').style.width = `${this.battery}%`;
-        
-        // Flashlight button
-        const flashlightBtn = document.getElementById('flashlightBtn');
-        flashlightBtn.style.opacity = this.flashlightOn ? '1' : '0.5';
-        
-        // Hide button
-        const hideBtn = document.getElementById('hideBtn');
-        hideBtn.style.opacity = this.player.hidden ? '1' : '0.5';
+        this.player.targetX = worldX;
+        this.player.targetY = worldY;
+        this.player.moving = true;
     }
     
     toggleFlashlight() {
-        if (this.battery > 0) {
-            this.flashlightOn = !this.flashlightOn;
+        if (this.player.battery > 0) {
+            this.player.flashlightOn = !this.player.flashlightOn;
         }
     }
     
     toggleHide() {
-        this.player.hidden = !this.player.hidden;
+        // Check if player is near a hiding spot
+        const nearHideSpot = this.hideSpots.some(spot => {
+            return this.getDistance(this.player, spot) < 50;
+        });
+        
+        if (nearHideSpot) {
+            this.player.hiding = !this.player.hiding;
+        }
+    }
+    
+    render() {
+        // Clear canvas
+        this.ctx.fillStyle = '#000011';
+        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        
+        // Save context and apply camera transform
+        this.ctx.save();
+        this.ctx.translate(-this.camera.x, -this.camera.y);
+        
+        // Render world elements
+        this.renderRooms();
+        this.renderFurniture();
+        this.renderHideSpots();
+        
+        // Render flashlight effect
+        if (this.player.flashlightOn) {
+            this.renderFlashlight();
+        }
+        
+        // Render Mr. Teddy
+        this.renderMrTeddy();
+        
+        // Render player
+        this.renderPlayer();
+        
+        // Restore context
+        this.ctx.restore();
+        
+        // Render UI elements (not affected by camera)
+        this.renderHorrorEffects();
+    }
+    
+    renderRooms() {
+        // Room floors
+        this.ctx.fillStyle = '#1a1a2e';
+        this.rooms.forEach(room => {
+            this.ctx.fillRect(room.x, room.y, room.width, room.height);
+        });
+        
+        // Room walls
+        this.ctx.strokeStyle = '#333';
+        this.ctx.lineWidth = 3;
+        this.rooms.forEach(room => {
+            this.ctx.strokeRect(room.x, room.y, room.width, room.height);
+        });
+        
+        // Room labels (when flashlight is on)
+        if (this.player.flashlightOn) {
+            this.ctx.fillStyle = '#666';
+            this.ctx.font = '16px Arial';
+            this.rooms.forEach(room => {
+                this.ctx.fillText(room.name, room.x + 10, room.y + 25);
+            });
+        }
+    }
+    
+    renderFurniture() {
+        this.furniture.forEach(item => {
+            this.ctx.fillStyle = item.color;
+            this.ctx.fillRect(item.x, item.y, item.width, item.height);
+            
+            // Add furniture details
+            this.ctx.strokeStyle = '#000';
+            this.ctx.lineWidth = 1;
+            this.ctx.strokeRect(item.x, item.y, item.width, item.height);
+            
+            // Add type-specific details
+            if (item.type === 'bed') {
+                this.ctx.fillStyle = '#400000';
+                this.ctx.fillRect(item.x + 5, item.y + 5, item.width - 10, item.height - 10);
+            } else if (item.type === 'bookshelf') {
+                this.ctx.strokeStyle = '#654321';
+                for (let i = 1; i < 4; i++) {
+                    const y = item.y + (item.height / 4) * i;
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(item.x, y);
+                    this.ctx.lineTo(item.x + item.width, y);
+                    this.ctx.stroke();
+                }
+            }
+        });
+    }
+    
+    renderHideSpots() {
+        this.ctx.fillStyle = '#222';
+        this.hideSpots.forEach(spot => {
+            this.ctx.fillRect(spot.x, spot.y, spot.width, spot.height);
+            
+            // Show hide spot indicator when player is near
+            const distance = this.getDistance(this.player, spot);
+            if (distance < 60) {
+                this.ctx.fillStyle = 'rgba(0, 255, 0, 0.3)';
+                this.ctx.fillRect(spot.x - 5, spot.y - 5, spot.width + 10, spot.height + 10);
+                
+                // Show name
+                this.ctx.fillStyle = '#00ff00';
+                this.ctx.font = '12px Arial';
+                this.ctx.fillText(spot.name, spot.x, spot.y - 10);
+            }
+        });
+    }
+    
+    renderFlashlight() {
+        const gradient = this.ctx.createRadialGradient(
+            this.player.x, this.player.y, 10,
+            this.player.x, this.player.y, 150
+        );
+        gradient.addColorStop(0, 'rgba(255, 255, 200, 0.8)');
+        gradient.addColorStop(0.5, 'rgba(255, 255, 200, 0.4)');
+        gradient.addColorStop(1, 'rgba(255, 255, 200, 0)');
+        
+        this.ctx.fillStyle = gradient;
+        this.ctx.beginPath();
+        this.ctx.arc(this.player.x, this.player.y, 150, 0, Math.PI * 2);
+        this.ctx.fill();
+    }
+    
+    renderMrTeddy() {
+        const distanceToPlayer = this.getDistance(this.mrTeddy, this.player);
+        const inFlashlight = this.player.flashlightOn && distanceToPlayer < 150;
+        const veryClose = distanceToPlayer < 30;
+        
+        if (inFlashlight || veryClose) {
+            if (this.mrTeddy.image && this.mrTeddy.image.complete) {
+                this.ctx.drawImage(
+                    this.mrTeddy.image,
+                    this.mrTeddy.x - this.mrTeddy.size/2,
+                    this.mrTeddy.y - this.mrTeddy.size/2,
+                    this.mrTeddy.size,
+                    this.mrTeddy.size
+                );
+            } else {
+                // Fallback rendering
+                this.ctx.fillStyle = '#8B4513';
+                this.ctx.beginPath();
+                this.ctx.arc(this.mrTeddy.x, this.mrTeddy.y, this.mrTeddy.size/2, 0, Math.PI * 2);
+                this.ctx.fill();
+                
+                // Glowing red eyes
+                this.ctx.fillStyle = '#ff0000';
+                this.ctx.beginPath();
+                this.ctx.arc(this.mrTeddy.x - 8, this.mrTeddy.y - 5, 3, 0, Math.PI * 2);
+                this.ctx.arc(this.mrTeddy.x + 8, this.mrTeddy.y - 5, 3, 0, Math.PI * 2);
+                this.ctx.fill();
+            }
+        }
+    }
+    
+    renderPlayer() {
+        if (this.player.hiding) {
+            this.ctx.globalAlpha = 0.3;
+        }
+        
+        // Show movement target indicator
+        if (this.player.moving && this.player.targetX !== null) {
+            this.ctx.strokeStyle = 'rgba(255, 255, 0, 0.6)';
+            this.ctx.lineWidth = 2;
+            this.ctx.beginPath();
+            this.ctx.arc(this.player.targetX, this.player.targetY, 15, 0, Math.PI * 2);
+            this.ctx.stroke();
+            
+            // Draw line to target
+            this.ctx.beginPath();
+            this.ctx.moveTo(this.player.x, this.player.y);
+            this.ctx.lineTo(this.player.targetX, this.player.targetY);
+            this.ctx.stroke();
+        }
+        
+        if (this.playerImage && this.playerImage.complete) {
+            this.ctx.drawImage(
+                this.playerImage,
+                this.player.x - this.player.size/2,
+                this.player.y - this.player.size/2,
+                this.player.size,
+                this.player.size
+            );
+        } else {
+            this.ctx.fillStyle = '#4CAF50';
+            this.ctx.beginPath();
+            this.ctx.arc(this.player.x, this.player.y, this.player.size/2, 0, Math.PI * 2);
+            this.ctx.fill();
+        }
+        
+        this.ctx.globalAlpha = 1;
+    }
+    
+    renderHorrorEffects() {
+        // Screen distortion when sanity is low (UI space)
+        if (this.player.sanity < 30) {
+            this.ctx.fillStyle = `rgba(255, 0, 0, ${(30 - this.player.sanity) / 100})`;
+            this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        }
+        
+        // Static effect when very close to Mr. Teddy
+        const distanceToTeddy = this.getDistance(this.player, this.mrTeddy);
+        if (distanceToTeddy < 40) {
+            this.renderStatic();
+        }
+    }
+    
+    renderStatic() {
+        const imageData = this.ctx.createImageData(this.canvas.width, this.canvas.height);
+        const data = imageData.data;
+        
+        for (let i = 0; i < data.length; i += 4) {
+            const value = Math.random() * 255;
+            data[i] = value;     // red
+            data[i + 1] = value; // green
+            data[i + 2] = value; // blue
+            data[i + 3] = 20;    // alpha
+        }
+        
+        this.ctx.putImageData(imageData, 0, 0);
+    }
+    
+    updateUI() {
+        // Update time display
+        const hours = Math.floor(this.gameTime / 60);
+        const minutes = Math.floor(this.gameTime % 60);
+        const timeString = `${12 + hours}:${minutes.toString().padStart(2, '0')} ${hours >= 6 ? 'AM' : 'AM'}`;
+        document.getElementById('currentTime').textContent = timeString;
+        
+        // Update time progress bar
+        const progress = (this.gameTime / 360) * 100;
+        document.getElementById('timeProgress').style.width = `${progress}%`;
+        
+        // Update sanity meter
+        document.getElementById('sanityLevel').style.width = `${this.player.sanity}%`;
+        
+        // Update battery level
+        document.getElementById('batteryBar').style.width = `${this.player.battery}%`;
+        if (this.player.battery < 30) {
+            document.getElementById('batteryBar').style.background = '#ff0000';
+        } else {
+            document.getElementById('batteryBar').style.background = '#00ff00';
+        }
+        
+        // Update flashlight button
+        const flashlightBtn = document.getElementById('flashlightBtn');
+        flashlightBtn.style.background = this.player.flashlightOn ? 
+            'rgba(255, 255, 0, 0.7)' : 'rgba(0, 0, 0, 0.7)';
+        
+        // Update hide button
+        const hideBtn = document.getElementById('hideBtn');
+        hideBtn.style.background = this.player.hiding ? 
+            'rgba(0, 255, 0, 0.7)' : 'rgba(0, 0, 0, 0.7)';
+    }
+    
+    checkCollision(obj1, obj2) {
+        const distance = this.getDistance(obj1, obj2);
+        return distance < (obj1.size + obj2.size) / 2;
+    }
+    
+    getDistance(obj1, obj2) {
+        const dx = obj1.x - obj2.x;
+        const dy = obj1.y - obj2.y;
+        return Math.sqrt(dx * dx + dy * dy);
     }
     
     async gameOver() {
@@ -493,7 +724,16 @@ class Game {
         setTimeout(() => {
             document.getElementById('gameScreen').classList.add('hidden');
             document.getElementById('gameOverScreen').classList.remove('hidden');
-        }, 8000); 
+        }, 2000);
+    }
+    
+    gameWin() {
+        this.gameState = 'victory';
+        this.audio.ambient.pause();
+        this.audio.heartbeat.pause();
+        
+        document.getElementById('gameScreen').classList.add('hidden');
+        document.getElementById('victoryScreen').classList.remove('hidden');
     }
     
     async showJumpscare() {
@@ -511,20 +751,25 @@ class Game {
         
         setTimeout(() => {
             overlay.classList.add('hidden');
-        }, 7500); 
+        }, 1500);
     }
     
-    victory() {
-        this.gameState = 'victory';
-        this.audio.ambient.pause();
-        this.audio.heartbeat.pause();
+    getWorldBounds() {
+        let minX = Infinity, minY = Infinity;
+        let maxX = -Infinity, maxY = -Infinity;
         
-        document.getElementById('gameScreen').classList.add('hidden');
-        document.getElementById('victoryScreen').classList.remove('hidden');
+        this.rooms.forEach(room => {
+            minX = Math.min(minX, room.x);
+            minY = Math.min(minY, room.y);
+            maxX = Math.max(maxX, room.x + room.width);
+            maxY = Math.max(maxY, room.y + room.height);
+        });
+        
+        return { minX: minX + 10, minY: minY + 10, maxX: maxX - 10, maxY: maxY - 10 };
     }
 }
 
-// Start the game when page loads
+// Initialize game when page loads
 window.addEventListener('load', () => {
-    new Game();
+    new MrTeddyGame();
 });
