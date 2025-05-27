@@ -216,47 +216,7 @@ body {
 
 /* Mobile Controls */
 #mobileControls {
-    position: absolute;
-    bottom: 20px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 10;
-}
-
-.control-pad {
-    display: grid;
-    grid-template-rows: auto auto auto;
-    gap: 10px;
-    align-items: center;
-}
-
-.control-row {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-}
-
-.move-btn {
-    width: 50px;
-    height: 50px;
-    border: none;
-    border-radius: 50%;
-    background: rgba(0, 0, 0, 0.7);
-    color: white;
-    font-size: 1.2rem;
-    cursor: pointer;
-    transition: all 0.3s ease;
-}
-
-.move-btn:active {
-    transform: scale(0.95);
-    background: rgba(255, 255, 255, 0.1);
-}
-
-#hideBtn {
-    width: 60px;
-    height: 60px;
-    font-size: 1.5rem;
+    display: none;
 }
 
 /* Horror Effects */
@@ -357,10 +317,6 @@ body {
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
-    #mobileControls {
-        bottom: 10px;
-    }
-    
     #gameUI {
         top: 5px;
     }

@@ -20,7 +20,11 @@ class MrTeddyGame {
             hiding: false,
             sanity: 100,
             flashlightOn: false,
-            battery: 100
+            battery: 100,
+            targetX: 400,
+            targetY: 300,
+            path: [],
+            moving: false
         };
         
         this.mrTeddy = {
@@ -113,24 +117,14 @@ class MrTeddyGame {
             this.toggleHide();
         });
         
-        // Mobile movement controls
-        const moveButtons = {
-            'moveUp': { x: 0, y: -1 },
-            'moveDown': { x: 0, y: 1 },
-            'moveLeft': { x: -1, y: 0 },
-            'moveRight': { x: 1, y: 0 }
-        };
+        // Canvas click/touch for movement
+        this.canvas.addEventListener('click', (e) => {
+            this.handleMovementInput(e);
+        });
         
-        Object.entries(moveButtons).forEach(([id, direction]) => {
-            const btn = document.getElementById(id);
-            btn.addEventListener('touchstart', (e) => {
-                e.preventDefault();
-                this.movePlayer(direction.x, direction.y);
-            });
-            btn.addEventListener('mousedown', (e) => {
-                e.preventDefault();
-                this.movePlayer(direction.x, direction.y);
-            });
+        this.canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            this.handleMovementInput(e.touches[0]);
         });
         
         // Restart buttons
@@ -147,22 +141,6 @@ class MrTeddyGame {
             if (this.gameState !== 'playing') return;
             
             switch(e.code) {
-                case 'ArrowUp':
-                case 'KeyW':
-                    this.movePlayer(0, -1);
-                    break;
-                case 'ArrowDown':
-                case 'KeyS':
-                    this.movePlayer(0, 1);
-                    break;
-                case 'ArrowLeft':
-                case 'KeyA':
-                    this.movePlayer(-1, 0);
-                    break;
-                case 'ArrowRight':
-                case 'KeyD':
-                    this.movePlayer(1, 0);
-                    break;
                 case 'Space':
                     this.toggleFlashlight();
                     break;
@@ -346,6 +324,36 @@ class MrTeddyGame {
     }
     
     updatePlayer() {
+        // Handle movement along path
+        if (this.player.moving && this.player.path.length > 0) {
+            const target = { x: this.player.targetX, y: this.player.targetY };
+            const dx = target.x - this.player.x;
+            const dy = target.y - this.player.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            
+            if (distance < 5) {
+                // Reached current waypoint, move to next
+                this.player.path.shift();
+                if (this.player.path.length > 0) {
+                    this.player.targetX = this.player.path[0].x;
+                    this.player.targetY = this.player.path[0].y;
+                } else {
+                    this.player.moving = false;
+                }
+            } else {
+                // Move towards current target
+                const moveSpeed = this.player.speed * 2;
+                this.player.x += (dx / distance) * moveSpeed;
+                this.player.y += (dy / distance) * moveSpeed;
+                
+                // Play footstep sound occasionally
+                if (Math.random() < 0.05) {
+                    this.audio.footsteps.currentTime = 0;
+                    this.audio.footsteps.play();
+                }
+            }
+        }
+        
         // Drain battery when flashlight is on
         if (this.player.flashlightOn && this.player.battery > 0) {
             this.player.battery -= 0.1;
@@ -371,57 +379,139 @@ class MrTeddyGame {
         }
     }
     
-    movePlayer(dx, dy) {
-        if (this.player.hiding) return;
+    handleMovementInput(e) {
+        if (this.gameState !== 'playing' || this.player.hiding) return;
         
-        const newX = this.player.x + dx * this.player.speed * 3;
-        const newY = this.player.y + dy * this.player.speed * 3;
+        const rect = this.canvas.getBoundingClientRect();
+        const scaleX = this.canvas.width / rect.width;
+        const scaleY = this.canvas.height / rect.height;
         
-        // Boundary checking against world bounds
+        const canvasX = (e.clientX - rect.left) * scaleX;
+        const canvasY = (e.clientY - rect.top) * scaleY;
+        
+        // Convert to world coordinates
+        const worldX = canvasX + this.camera.x;
+        const worldY = canvasY + this.camera.y;
+        
+        this.setPlayerTarget(worldX, worldY);
+    }
+    
+    setPlayerTarget(x, y) {
+        // Check if target is within world bounds
         const worldBounds = this.getWorldBounds();
-        if (newX > worldBounds.minX && newX < worldBounds.maxX) {
-            this.player.x = newX;
-        }
-        if (newY > worldBounds.minY && newY < worldBounds.maxY) {
-            this.player.y = newY;
+        if (x < worldBounds.minX || x > worldBounds.maxX || 
+            y < worldBounds.minY || y > worldBounds.maxY) {
+            return;
         }
         
-        // Play footstep sound
-        if (Math.random() < 0.1) {
-            this.audio.footsteps.currentTime = 0;
-            this.audio.footsteps.play();
+        // Find path to target using simple pathfinding
+        this.player.path = this.findPath(
+            { x: this.player.x, y: this.player.y },
+            { x: x, y: y }
+        );
+        
+        if (this.player.path.length > 0) {
+            this.player.moving = true;
+            this.player.targetX = this.player.path[0].x;
+            this.player.targetY = this.player.path[0].y;
         }
     }
     
-    getWorldBounds() {
-        let minX = Infinity, minY = Infinity;
-        let maxX = -Infinity, maxY = -Infinity;
+    findPath(start, end) {
+        // Simple pathfinding with obstacle avoidance
+        const obstacles = [...this.furniture, ...this.getWallObstacles()];
         
+        // Check direct line first
+        if (!this.lineIntersectsObstacles(start, end, obstacles)) {
+            return [end];
+        }
+        
+        // Find waypoints around obstacles
+        const waypoints = this.findWaypoints(start, end, obstacles);
+        return waypoints;
+    }
+    
+    getWallObstacles() {
+        const walls = [];
         this.rooms.forEach(room => {
-            minX = Math.min(minX, room.x);
-            minY = Math.min(minY, room.y);
-            maxX = Math.max(maxX, room.x + room.width);
-            maxY = Math.max(maxY, room.y + room.height);
+            // Add room boundaries as obstacles (with some padding)
+            walls.push(
+                { x: room.x - 5, y: room.y - 5, width: room.width + 10, height: 5 }, // Top
+                { x: room.x - 5, y: room.y + room.height, width: room.width + 10, height: 5 }, // Bottom
+                { x: room.x - 5, y: room.y - 5, width: 5, height: room.height + 10 }, // Left
+                { x: room.x + room.width, y: room.y - 5, width: 5, height: room.height + 10 } // Right
+            );
         });
-        
-        return { minX: minX + 10, minY: minY + 10, maxX: maxX - 10, maxY: maxY - 10 };
+        return walls;
     }
     
-    toggleFlashlight() {
-        if (this.player.battery > 0) {
-            this.player.flashlightOn = !this.player.flashlightOn;
-        }
+    lineIntersectsObstacles(start, end, obstacles) {
+        return obstacles.some(obstacle => 
+            this.lineIntersectsRect(start, end, obstacle)
+        );
     }
     
-    toggleHide() {
-        // Check if player is near a hiding spot
-        const nearHideSpot = this.hideSpots.some(spot => {
-            return this.getDistance(this.player, spot) < 50;
-        });
+    lineIntersectsRect(start, end, rect) {
+        // Check if line from start to end intersects with rectangle
+        const x1 = start.x, y1 = start.y;
+        const x2 = end.x, y2 = end.y;
+        const rx = rect.x, ry = rect.y;
+        const rw = rect.width, rh = rect.height;
         
-        if (nearHideSpot) {
-            this.player.hiding = !this.player.hiding;
+        // Check intersection with each edge of rectangle
+        return this.lineIntersectsLine(x1, y1, x2, y2, rx, ry, rx + rw, ry) ||
+               this.lineIntersectsLine(x1, y1, x2, y2, rx + rw, ry, rx + rw, ry + rh) ||
+               this.lineIntersectsLine(x1, y1, x2, y2, rx + rw, ry + rh, rx, ry + rh) ||
+               this.lineIntersectsLine(x1, y1, x2, y2, rx, ry + rh, rx, ry);
+    }
+    
+    lineIntersectsLine(x1, y1, x2, y2, x3, y3, x4, y4) {
+        const denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+        if (denom === 0) return false;
+        
+        const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
+        const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / denom;
+        
+        return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+    }
+    
+    findWaypoints(start, end, obstacles) {
+        // Simple waypoint finding - go around obstacles
+        const waypoints = [];
+        let current = start;
+        
+        for (let obstacle of obstacles) {
+            if (this.lineIntersectsRect(current, end, obstacle)) {
+                // Find best corner to go around
+                const corners = [
+                    { x: obstacle.x - 10, y: obstacle.y - 10 },
+                    { x: obstacle.x + obstacle.width + 10, y: obstacle.y - 10 },
+                    { x: obstacle.x + obstacle.width + 10, y: obstacle.y + obstacle.height + 10 },
+                    { x: obstacle.x - 10, y: obstacle.y + obstacle.height + 10 }
+                ];
+                
+                let bestCorner = null;
+                let bestDistance = Infinity;
+                
+                for (let corner of corners) {
+                    const dist = this.getDistance(current, corner) + this.getDistance(corner, end);
+                    if (dist < bestDistance && 
+                        !this.lineIntersectsObstacles(current, corner, obstacles) &&
+                        !this.lineIntersectsObstacles(corner, end, obstacles)) {
+                        bestDistance = dist;
+                        bestCorner = corner;
+                    }
+                }
+                
+                if (bestCorner) {
+                    waypoints.push(bestCorner);
+                    current = bestCorner;
+                }
+            }
         }
+        
+        waypoints.push(end);
+        return waypoints;
     }
     
     render() {
@@ -592,6 +682,18 @@ class MrTeddyGame {
             this.ctx.fill();
         }
         
+        // Show movement path for debugging (optional)
+        if (this.player.path.length > 0) {
+            this.ctx.strokeStyle = 'rgba(0, 255, 0, 0.3)';
+            this.ctx.lineWidth = 2;
+            this.ctx.beginPath();
+            this.ctx.moveTo(this.player.x, this.player.y);
+            this.player.path.forEach(point => {
+                this.ctx.lineTo(point.x, point.y);
+            });
+            this.ctx.stroke();
+        }
+        
         this.ctx.globalAlpha = 1;
     }
     
@@ -709,6 +811,38 @@ class MrTeddyGame {
             overlay.classList.add('hidden');
         }, 1500);
     }
+    
+    toggleFlashlight() {
+        if (this.player.battery > 0) {
+            this.player.flashlightOn = !this.player.flashlightOn;
+        }
+    }
+    
+    toggleHide() {
+        // Check if player is near a hiding spot
+        const nearHideSpot = this.hideSpots.some(spot => {
+            return this.getDistance(this.player, spot) < 50;
+        });
+        
+        if (nearHideSpot) {
+            this.player.hiding = !this.player.hiding;
+        }
+    }
+    
+    getWorldBounds() {
+        let minX = Infinity, minY = Infinity;
+        let maxX = -Infinity, maxY = -Infinity;
+        
+        this.rooms.forEach(room => {
+            minX = Math.min(minX, room.x);
+            minY = Math.min(minY, room.y);
+            maxX = Math.max(maxX, room.x + room.width);
+            maxY = Math.max(maxY, room.y + room.height);
+        });
+        
+        return { minX: minX + 10, minY: minY + 10, maxX: maxX - 10, maxY: maxY - 10 };
+    }
+
 }
 
 // Initialize game when page loads
