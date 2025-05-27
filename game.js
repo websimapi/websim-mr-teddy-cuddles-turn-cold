@@ -31,9 +31,15 @@ class MrTeddyGame {
             y: 100,
             size: 40,
             speed: 0.5,
-            state: 'wandering', // wandering, hunting, watching
+            state: 'wandering', // wandering, hunting, watching, transitioning
             lastSeen: 0,
-            image: null
+            image: null,
+            currentRoom: 0,
+            targetRoom: null,
+            targetDoorway: null,
+            pathToPlayer: [],
+            stateTimer: 0,
+            huntingCooldown: 0
         };
         
         this.gameTime = 0; // 0 = 12:00 AM, 360 = 6:00 AM
@@ -44,44 +50,126 @@ class MrTeddyGame {
         this.jumpscareImagesLoaded = false;
         
         this.rooms = [
-            { x: 0, y: 0, width: 400, height: 300, name: 'Living Room' },
-            { x: 400, y: 0, width: 400, height: 300, name: 'Kitchen' },
-            { x: 800, y: 0, width: 300, height: 300, name: 'Dining Room' },
-            { x: 0, y: 300, width: 300, height: 250, name: 'Bedroom' },
-            { x: 300, y: 300, width: 250, height: 250, name: 'Bathroom' },
-            { x: 550, y: 300, width: 200, height: 250, name: 'Closet' },
-            { x: 750, y: 300, width: 350, height: 250, name: 'Basement' },
-            { x: 0, y: 550, width: 400, height: 200, name: 'Attic' },
-            { x: 400, y: 550, width: 300, height: 200, name: 'Study' }
+            // Ground Floor
+            { x: 0, y: 0, width: 500, height: 400, name: 'Living Room', floor: 0 },
+            { x: 500, y: 0, width: 450, height: 400, name: 'Kitchen', floor: 0 },
+            { x: 950, y: 0, width: 350, height: 400, name: 'Dining Room', floor: 0 },
+            { x: 1300, y: 0, width: 300, height: 400, name: 'Pantry', floor: 0 },
+            { x: 0, y: 400, width: 400, height: 350, name: 'Master Bedroom', floor: 0 },
+            { x: 400, y: 400, width: 300, height: 350, name: 'Bathroom', floor: 0 },
+            { x: 700, y: 400, width: 250, height: 350, name: 'Guest Bedroom', floor: 0 },
+            { x: 950, y: 400, width: 350, height: 350, name: 'Study', floor: 0 },
+            { x: 1300, y: 400, width: 300, height: 350, name: 'Utility Room', floor: 0 },
+            
+            // Basement
+            { x: 0, y: 750, width: 600, height: 400, name: 'Basement Storage', floor: -1 },
+            { x: 600, y: 750, width: 400, height: 200, name: 'Boiler Room', floor: -1 },
+            { x: 1000, y: 750, width: 300, height: 200, name: 'Wine Cellar', floor: -1 },
+            { x: 600, y: 950, width: 400, height: 200, name: 'Workshop', floor: -1 },
+            { x: 1000, y: 950, width: 300, height: 200, name: 'Storage Closet', floor: -1 },
+            
+            // Upstairs
+            { x: 0, y: -400, width: 400, height: 400, name: 'Attic', floor: 1 },
+            { x: 400, y: -400, width: 350, height: 200, name: 'Child Bedroom', floor: 1 },
+            { x: 750, y: -400, width: 250, height: 200, name: 'Upstairs Bathroom', floor: 1 },
+            { x: 1000, y: -400, width: 300, height: 200, name: 'Spare Room', floor: 1 },
+            { x: 400, y: -200, width: 600, height: 200, name: 'Hallway', floor: 1 }
+        ];
+        
+        // Room connections (doorways)
+        this.doorways = [
+            // Ground floor connections
+            { from: 0, to: 1, x: 500, y: 150, width: 20, height: 80 }, // Living to Kitchen
+            { from: 1, to: 2, x: 950, y: 150, width: 20, height: 80 }, // Kitchen to Dining
+            { from: 2, to: 3, x: 1300, y: 150, width: 20, height: 80 }, // Dining to Pantry
+            { from: 0, to: 4, x: 150, y: 400, width: 80, height: 20 }, // Living to Master Bedroom
+            { from: 4, to: 5, x: 400, y: 500, width: 20, height: 80 }, // Master Bedroom to Bathroom
+            { from: 1, to: 6, x: 750, y: 400, width: 80, height: 20 }, // Kitchen to Guest Bedroom
+            { from: 2, to: 7, x: 1100, y: 400, width: 80, height: 20 }, // Dining to Study
+            { from: 7, to: 8, x: 1300, y: 500, width: 20, height: 80 }, // Study to Utility
+            
+            // Basement connections
+            { from: 9, to: 10, x: 600, y: 850, width: 20, height: 80 }, // Basement to Boiler
+            { from: 10, to: 11, x: 1000, y: 850, width: 20, height: 80 }, // Boiler to Wine
+            { from: 10, to: 12, x: 750, y: 950, width: 80, height: 20 }, // Boiler to Workshop
+            { from: 12, to: 13, x: 1000, y: 1050, width: 20, height: 80 }, // Workshop to Storage
+            
+            // Upstairs connections
+            { from: 14, to: 15, x: 400, y: -300, width: 20, height: 80 }, // Attic to Child Bedroom
+            { from: 15, to: 16, x: 750, y: -300, width: 20, height: 80 }, // Child to Upstairs Bath
+            { from: 16, to: 17, x: 1000, y: -300, width: 20, height: 80 }, // Bath to Spare
+            { from: 15, to: 18, x: 500, y: -200, width: 80, height: 20 }, // Child to Hallway
+            
+            // Stairs (floor connections)
+            { from: 0, to: 9, x: 50, y: 750, width: 60, height: 20, type: 'stairs' }, // Living to Basement
+            { from: 0, to: 14, x: 50, y: -400, width: 60, height: 20, type: 'stairs' } // Living to Attic
         ];
         
         this.furniture = [
             // Living Room
-            { x: 50, y: 50, width: 120, height: 60, type: 'couch', color: '#8B4513' },
-            { x: 200, y: 100, width: 80, height: 80, type: 'table', color: '#654321' },
-            { x: 320, y: 30, width: 60, height: 100, type: 'bookshelf', color: '#8B4513' },
+            { x: 50, y: 50, width: 150, height: 80, type: 'couch', color: '#8B4513' },
+            { x: 250, y: 120, width: 100, height: 100, type: 'coffee_table', color: '#654321' },
+            { x: 400, y: 30, width: 80, height: 120, type: 'bookshelf', color: '#8B4513' },
+            { x: 30, y: 200, width: 120, height: 60, type: 'tv_stand', color: '#444' },
+            { x: 350, y: 250, width: 80, height: 80, type: 'armchair', color: '#654321' },
             
             // Kitchen
-            { x: 420, y: 20, width: 150, height: 40, type: 'counter', color: '#A0A0A0' },
-            { x: 600, y: 20, width: 80, height: 60, type: 'fridge', color: '#E0E0E0' },
-            { x: 450, y: 100, width: 60, height: 60, type: 'table', color: '#654321' },
+            { x: 520, y: 20, width: 200, height: 50, type: 'counter', color: '#A0A0A0' },
+            { x: 750, y: 20, width: 100, height: 80, type: 'fridge', color: '#E0E0E0' },
+            { x: 600, y: 150, width: 80, height: 80, type: 'dining_table', color: '#654321' },
+            { x: 520, y: 300, width: 60, height: 60, type: 'stove', color: '#666' },
+            { x: 800, y: 300, width: 120, height: 50, type: 'sink', color: '#A0A0A0' },
             
-            // Bedroom
-            { x: 20, y: 320, width: 100, height: 80, type: 'bed', color: '#8B0000' },
-            { x: 150, y: 320, width: 60, height: 40, type: 'dresser', color: '#8B4513' },
-            { x: 220, y: 480, width: 60, height: 60, type: 'chair', color: '#654321' },
+            // Dining Room
+            { x: 1000, y: 100, width: 200, height: 120, type: 'dining_table', color: '#654321' },
+            { x: 980, y: 80, width: 40, height: 40, type: 'chair', color: '#8B4513' },
+            { x: 1220, y: 80, width: 40, height: 40, type: 'chair', color: '#8B4513' },
+            { x: 1250, y: 250, width: 40, height: 100, type: 'china_cabinet', color: '#654321' },
+            
+            // Master Bedroom
+            { x: 30, y: 430, width: 140, height: 100, type: 'bed', color: '#8B0000' },
+            { x: 200, y: 430, width: 80, height: 50, type: 'dresser', color: '#8B4513' },
+            { x: 300, y: 600, width: 80, height: 80, type: 'wardrobe', color: '#654321' },
+            { x: 50, y: 650, width: 60, height: 60, type: 'nightstand', color: '#8B4513' },
             
             // Study
-            { x: 420, y: 570, width: 120, height: 60, type: 'desk', color: '#654321' },
-            { x: 580, y: 570, width: 80, height: 150, type: 'bookshelf', color: '#8B4513' }
+            { x: 970, y: 450, width: 150, height: 80, type: 'desk', color: '#654321' },
+            { x: 1200, y: 450, width: 80, height: 200, type: 'bookshelf', color: '#8B4513' },
+            { x: 950, y: 600, width: 60, height: 60, type: 'chair', color: '#654321' },
+            { x: 1250, y: 650, width: 40, height: 80, type: 'filing_cabinet', color: '#666' },
+            
+            // Basement Storage
+            { x: 50, y: 780, width: 100, height: 60, type: 'storage_box', color: '#8B4513' },
+            { x: 200, y: 800, width: 80, height: 80, type: 'storage_box', color: '#654321' },
+            { x: 400, y: 900, width: 120, height: 60, type: 'workbench', color: '#666' },
+            { x: 500, y: 1000, width: 80, height: 100, type: 'shelving', color: '#8B4513' },
+            
+            // Child Bedroom (upstairs)
+            { x: 420, y: -380, width: 100, height: 70, type: 'bed', color: '#FF69B4' },
+            { x: 600, y: -380, width: 60, height: 40, type: 'toy_chest', color: '#8B4513' },
+            { x: 700, y: -350, width: 40, height: 80, type: 'bookshelf', color: '#654321' },
+            { x: 450, y: -280, width: 40, height: 40, type: 'chair', color: '#FF69B4' }
         ];
         
         this.hideSpots = [
-            { x: 20, y: 380, width: 100, height: 20, name: 'Under bed' }, // Under bed
-            { x: 50, y: 50, width: 120, height: 60, name: 'Behind couch' }, // Behind couch
-            { x: 570, y: 320, width: 60, height: 60, name: 'In closet' },  // In closet
-            { x: 420, y: 570, width: 120, height: 60, name: 'Under desk' }, // Under desk
-            { x: 320, y: 30, width: 60, height: 100, name: 'Behind bookshelf' } // Behind bookshelf
+            // Ground floor
+            { x: 30, y: 500, width: 140, height: 30, name: 'Under master bed' },
+            { x: 50, y: 50, width: 150, height: 80, name: 'Behind living room couch' },
+            { x: 970, y: 450, width: 150, height: 80, name: 'Under study desk' },
+            { x: 300, y: 600, width: 80, height: 80, name: 'Inside wardrobe' },
+            { x: 750, y: 20, width: 100, height: 80, name: 'Behind fridge' },
+            
+            // Basement
+            { x: 400, y: 900, width: 120, height: 60, name: 'Under workbench' },
+            { x: 50, y: 780, width: 100, height: 60, name: 'Behind storage boxes' },
+            
+            // Upstairs
+            { x: 420, y: -350, width: 100, height: 30, name: 'Under child bed' },
+            { x: 600, y: -380, width: 60, height: 40, name: 'Inside toy chest' },
+            
+            // Closets and pantries
+            { x: 1320, y: 50, width: 60, height: 100, name: 'In pantry' },
+            { x: 1320, y: 450, width: 60, height: 100, name: 'In utility closet' }
         ];
         
         this.init();
@@ -298,74 +386,202 @@ class MrTeddyGame {
     
     updateMrTeddy() {
         const distanceToPlayer = this.getDistance(this.mrTeddy, this.player);
+        this.mrTeddy.stateTimer++;
+        
+        // Update current room
+        this.mrTeddy.currentRoom = this.getCurrentRoom(this.mrTeddy);
+        const playerRoom = this.getCurrentRoom(this.player);
         
         // State machine for Mr. Teddy
         switch(this.mrTeddy.state) {
             case 'wandering':
                 this.mrTeddyWander();
-                if (distanceToPlayer < 100 && this.player.flashlightOn) {
+                
+                // Check if player is spotted
+                if (distanceToPlayer < 120 && this.player.flashlightOn && this.mrTeddy.huntingCooldown <= 0) {
                     this.mrTeddy.state = 'hunting';
                     this.mrTeddy.lastSeen = Date.now();
+                    this.mrTeddy.huntingCooldown = 300; // Cooldown before next hunt
+                    this.mrTeddy.stateTimer = 0;
+                }
+                
+                // Occasionally move to player's room if nearby
+                if (Math.random() < 0.001 && playerRoom !== -1 && this.mrTeddy.currentRoom !== playerRoom) {
+                    this.mrTeddy.targetRoom = playerRoom;
+                    this.mrTeddy.state = 'transitioning';
+                    this.mrTeddy.stateTimer = 0;
                 }
                 break;
                 
             case 'hunting':
                 this.mrTeddyHunt();
-                if (distanceToPlayer > 200 || this.player.hiding) {
+                
+                // Stop hunting if player hides or gets far away, or after timeout
+                if (this.player.hiding || distanceToPlayer > 300 || this.mrTeddy.stateTimer > 600) {
                     this.mrTeddy.state = 'wandering';
+                    this.mrTeddy.stateTimer = 0;
                 }
+                break;
+                
+            case 'transitioning':
+                this.mrTeddyTransition();
                 break;
                 
             case 'watching':
                 // Mr. Teddy stays still and watches
-                if (distanceToPlayer < 50) {
+                if (distanceToPlayer < 60 && !this.player.hiding) {
                     this.mrTeddy.state = 'hunting';
+                    this.mrTeddy.stateTimer = 0;
+                }
+                
+                // Stop watching after a while
+                if (this.mrTeddy.stateTimer > 200) {
+                    this.mrTeddy.state = 'wandering';
+                    this.mrTeddy.stateTimer = 0;
                 }
                 break;
         }
         
+        // Decrease hunting cooldown
+        if (this.mrTeddy.huntingCooldown > 0) {
+            this.mrTeddy.huntingCooldown--;
+        }
+        
         // Increase difficulty over time
-        const difficulty = Math.min(this.gameTime / 180, 2); // Max 2x speed at 3 AM
-        this.mrTeddy.speed = 0.5 + (difficulty * 0.5);
+        const difficulty = Math.min(this.gameTime / 180, 2.5); // Max 2.5x speed at 3 AM
+        this.mrTeddy.speed = 0.5 + (difficulty * 0.7);
     }
     
     mrTeddyWander() {
-        // Random movement
-        if (Math.random() < 0.02) {
-            const angle = Math.random() * Math.PI * 2;
-            this.mrTeddy.targetX = this.mrTeddy.x + Math.cos(angle) * 100;
-            this.mrTeddy.targetY = this.mrTeddy.y + Math.sin(angle) * 100;
+        // Room-based wandering with occasional room changes
+        if (this.mrTeddy.targetRoom === null && Math.random() < 0.005) {
+            // Pick a random connected room
+            const connectedRooms = this.getConnectedRooms(this.mrTeddy.currentRoom);
+            if (connectedRooms.length > 0) {
+                this.mrTeddy.targetRoom = connectedRooms[Math.floor(Math.random() * connectedRooms.length)];
+                this.mrTeddy.state = 'transitioning';
+                return;
+            }
         }
         
-        if (this.mrTeddy.targetX !== undefined) {
-            const dx = this.mrTeddy.targetX - this.mrTeddy.x;
-            const dy = this.mrTeddy.targetY - this.mrTeddy.y;
-            const distance = Math.sqrt(dx * dx + dy * dy);
-            
-            if (distance > 5) {
-                this.mrTeddy.x += (dx / distance) * this.mrTeddy.speed;
-                this.mrTeddy.y += (dy / distance) * this.mrTeddy.speed;
+        // Wander within current room
+        if (Math.random() < 0.02) {
+            const currentRoom = this.rooms[this.mrTeddy.currentRoom];
+            if (currentRoom) {
+                this.mrTeddy.targetX = currentRoom.x + Math.random() * currentRoom.width;
+                this.mrTeddy.targetY = currentRoom.y + Math.random() * currentRoom.height;
             }
+        }
+        
+        this.moveToTarget(this.mrTeddy, this.mrTeddy.targetX, this.mrTeddy.targetY, this.mrTeddy.speed);
+    }
+    
+    mrTeddyTransition() {
+        if (this.mrTeddy.targetRoom === null) {
+            this.mrTeddy.state = 'wandering';
+            return;
+        }
+        
+        // Find path to target room
+        if (!this.mrTeddy.targetDoorway) {
+            this.mrTeddy.targetDoorway = this.findDoorwayToRoom(this.mrTeddy.currentRoom, this.mrTeddy.targetRoom);
+        }
+        
+        if (this.mrTeddy.targetDoorway) {
+            // Move to doorway
+            const doorway = this.mrTeddy.targetDoorway;
+            const doorCenterX = doorway.x + doorway.width / 2;
+            const doorCenterY = doorway.y + doorway.height / 2;
+            
+            this.moveToTarget(this.mrTeddy, doorCenterX, doorCenterY, this.mrTeddy.speed * 1.2);
+            
+            // Check if reached doorway
+            const distanceToDoor = this.getDistance(this.mrTeddy, { x: doorCenterX, y: doorCenterY });
+            if (distanceToDoor < 20) {
+                // Move through doorway
+                const targetRoom = this.rooms[this.mrTeddy.targetRoom];
+                this.mrTeddy.x = targetRoom.x + targetRoom.width / 2;
+                this.mrTeddy.y = targetRoom.y + targetRoom.height / 2;
+                
+                // Reset transition state
+                this.mrTeddy.targetRoom = null;
+                this.mrTeddy.targetDoorway = null;
+                this.mrTeddy.state = 'wandering';
+                this.mrTeddy.stateTimer = 0;
+            }
+        } else {
+            // No path found, go back to wandering
+            this.mrTeddy.targetRoom = null;
+            this.mrTeddy.state = 'wandering';
         }
     }
     
     mrTeddyHunt() {
-        // Move towards player
-        const dx = this.player.x - this.mrTeddy.x;
-        const dy = this.player.y - this.mrTeddy.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
+        // Smart pathfinding to player
+        const playerRoom = this.getCurrentRoom(this.player);
         
-        if (distance > 0) {
-            this.mrTeddy.x += (dx / distance) * this.mrTeddy.speed * 1.5;
-            this.mrTeddy.y += (dy / distance) * this.mrTeddy.speed * 1.5;
+        if (playerRoom !== this.mrTeddy.currentRoom) {
+            // Player is in different room, navigate there
+            this.mrTeddy.targetRoom = playerRoom;
+            this.mrTeddy.state = 'transitioning';
+            return;
         }
+        
+        // Direct pursuit within same room
+        this.moveToTarget(this.mrTeddy, this.player.x, this.player.y, this.mrTeddy.speed * 1.8);
         
         // Play heartbeat when close
         const distanceToPlayer = this.getDistance(this.mrTeddy, this.player);
-        if (distanceToPlayer < 80) {
+        if (distanceToPlayer < 100) {
             this.audio.heartbeat.play();
-            this.player.sanity = Math.max(0, this.player.sanity - 0.2);
+            this.player.sanity = Math.max(0, this.player.sanity - 0.3);
         }
+    }
+    
+    moveToTarget(entity, targetX, targetY, speed) {
+        if (targetX === undefined || targetY === undefined) return;
+        
+        const dx = targetX - entity.x;
+        const dy = targetY - entity.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        
+        if (distance > 5) {
+            entity.x += (dx / distance) * speed;
+            entity.y += (dy / distance) * speed;
+        }
+    }
+    
+    getCurrentRoom(entity) {
+        for (let i = 0; i < this.rooms.length; i++) {
+            const room = this.rooms[i];
+            if (entity.x >= room.x && entity.x <= room.x + room.width &&
+                entity.y >= room.y && entity.y <= room.y + room.height) {
+                return i;
+            }
+        }
+        return -1; // Not in any room
+    }
+    
+    getConnectedRooms(roomIndex) {
+        const connected = [];
+        for (const doorway of this.doorways) {
+            if (doorway.from === roomIndex) {
+                connected.push(doorway.to);
+            } else if (doorway.to === roomIndex) {
+                connected.push(doorway.from);
+            }
+        }
+        return connected;
+    }
+    
+    findDoorwayToRoom(fromRoom, toRoom) {
+        for (const doorway of this.doorways) {
+            if ((doorway.from === fromRoom && doorway.to === toRoom) ||
+                (doorway.to === fromRoom && doorway.from === toRoom)) {
+                return doorway;
+            }
+        }
+        return null;
     }
     
     updatePlayerMovement() {
@@ -491,25 +707,50 @@ class MrTeddyGame {
     }
     
     renderRooms() {
-        // Room floors
-        this.ctx.fillStyle = '#1a1a2e';
+        // Room floors with different colors by floor
         this.rooms.forEach(room => {
+            let floorColor = '#1a1a2e';
+            if (room.floor === 1) floorColor = '#2a1a3e'; // Upstairs - purple tint
+            if (room.floor === -1) floorColor = '#1a2a1e'; // Basement - green tint
+            
+            this.ctx.fillStyle = floorColor;
             this.ctx.fillRect(room.x, room.y, room.width, room.height);
         });
         
         // Room walls
         this.ctx.strokeStyle = '#333';
-        this.ctx.lineWidth = 3;
+        this.ctx.lineWidth = 4;
         this.rooms.forEach(room => {
             this.ctx.strokeRect(room.x, room.y, room.width, room.height);
+        });
+        
+        // Doorways
+        this.ctx.fillStyle = '#444';
+        this.doorways.forEach(doorway => {
+            this.ctx.fillRect(doorway.x, doorway.y, doorway.width, doorway.height);
+            
+            // Mark stairs differently
+            if (doorway.type === 'stairs') {
+                this.ctx.fillStyle = '#666';
+                this.ctx.fillRect(doorway.x, doorway.y, doorway.width, doorway.height);
+                this.ctx.fillStyle = '#444';
+            }
         });
         
         // Room labels (when flashlight is on)
         if (this.player.flashlightOn) {
             this.ctx.fillStyle = '#666';
-            this.ctx.font = '16px Arial';
+            this.ctx.font = '18px Arial';
             this.rooms.forEach(room => {
-                this.ctx.fillText(room.name, room.x + 10, room.y + 25);
+                this.ctx.fillText(room.name, room.x + 10, room.y + 30);
+                
+                // Show floor indicator
+                const floorText = room.floor === 1 ? 'Upstairs' : room.floor === -1 ? 'Basement' : 'Ground Floor';
+                this.ctx.font = '12px Arial';
+                this.ctx.fillStyle = '#888';
+                this.ctx.fillText(floorText, room.x + 10, room.y + 50);
+                this.ctx.font = '18px Arial';
+                this.ctx.fillStyle = '#666';
             });
         }
     }
@@ -717,18 +958,33 @@ class MrTeddyGame {
         return Math.sqrt(dx * dx + dy * dy);
     }
     
+    getWorldBounds() {
+        let minX = Infinity, minY = Infinity;
+        let maxX = -Infinity, maxY = -Infinity;
+        
+        this.rooms.forEach(room => {
+            minX = Math.min(minX, room.x);
+            minY = Math.min(minY, room.y);
+            maxX = Math.max(maxX, room.x + room.width);
+            maxY = Math.max(maxY, room.y + room.height);
+        });
+        
+        return { minX: minX + 15, minY: minY + 15, maxX: maxX - 15, maxY: maxY - 15 };
+    }
+    
     async gameOver() {
         this.gameState = 'gameOver';
         this.audio.ambient.pause();
         this.audio.heartbeat.pause();
         
-        // Play jumpscare immediately
+        // Play jumpscare
         this.audio.jumpscare.play();
-        await this.showJumpscare();
+        this.showJumpscare();
         
-        // Show game over screen immediately after jumpscare
-        document.getElementById('gameScreen').classList.add('hidden');
-        document.getElementById('gameOverScreen').classList.remove('hidden');
+        setTimeout(() => {
+            document.getElementById('gameScreen').classList.add('hidden');
+            document.getElementById('gameOverScreen').classList.remove('hidden');
+        }, 2000);
     }
     
     gameWin() {
@@ -779,28 +1035,10 @@ class MrTeddyGame {
         
         overlay.classList.remove('hidden');
         
-        // Return a promise that resolves after jumpscare duration
-        return new Promise(resolve => {
-            setTimeout(() => {
-                overlay.classList.add('hidden');
-                jumpscareImg.innerHTML = '';
-                resolve();
-            }, 1500);
-        });
-    }
-    
-    getWorldBounds() {
-        let minX = Infinity, minY = Infinity;
-        let maxX = -Infinity, maxY = -Infinity;
-        
-        this.rooms.forEach(room => {
-            minX = Math.min(minX, room.x);
-            minY = Math.min(minY, room.y);
-            maxX = Math.max(maxX, room.x + room.width);
-            maxY = Math.max(maxY, room.y + room.height);
-        });
-        
-        return { minX: minX + 10, minY: minY + 10, maxX: maxX - 10, maxY: maxY - 10 };
+        setTimeout(() => {
+            overlay.classList.add('hidden');
+            jumpscareImg.innerHTML = '';
+        }, 1500);
     }
 }
 
